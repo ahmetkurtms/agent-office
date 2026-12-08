@@ -1,4 +1,4 @@
-// Agent Office · room decor: rug, posters, plants, desk lamp, cat items (procedural, no external files)
+// Agent Office · room decor: rug, posters, plants, desk lamp, cat items (procedural; posters can show images from settings.wall_images)
 import * as THREE from 'three';
 
 const M = new Map();
@@ -51,12 +51,45 @@ const POSTERS = [
   (x, a, b) => { x.fillStyle = b; x.fillRect(0, 0, 200, 260); for (let i = 0; i < 6; i++) { x.fillStyle = i % 2 ? a : '#fff5e6'; x.beginPath(); x.arc(100, 260, 210 - i * 34, Math.PI, 0); x.fill(); } },
   (x, a, b) => { x.fillStyle = '#fff5e6'; x.fillRect(0, 0, 200, 260); x.fillStyle = a; x.fillRect(20, 20, 75, 105); x.fillStyle = b; x.fillRect(105, 20, 75, 105); x.fillStyle = b; x.fillRect(20, 135, 75, 105); x.fillStyle = a; x.beginPath(); x.arc(142, 187, 36, 0, 7); x.fill(); },
 ];
-function poster(g, x, y, z, ry, kind, a, b) {
-  const { x:ctx, t } = canvas(200, 260);
-  POSTERS[kind % POSTERS.length](ctx, a, b); t.needsUpdate = true;
+/* ---------- pictures (wall frames, desk screens) ----------
+   item = "path" or { src, fit:'contain'|'cover', label }: contain (default) suits logos, cover suits photos;
+   label is drawn as plain text while the file is missing. Same-origin files (e.g. assets/...) work. */
+const IMAGES = new Map();
+const asItem = v => typeof v === 'string' ? { src:v } : v && typeof v === 'object' ? v : null;
+export function loadPicture(v) {
+  const src = asItem(v)?.src; if (typeof src !== 'string' || !src) return Promise.resolve(null);
+  if (!IMAGES.has(src)) IMAGES.set(src, new Promise(ok => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; }));
+  return IMAGES.get(src);
+}
+// paints the picture (or its label) into the box on a white background; false = nothing to show
+export function paintPicture(ctx, x, y, W, H, v, img) {
+  const it = asItem(v) || {}, str = s => typeof s === 'string' ? s.slice(0, 30) : '', label = str(it.label), sub = str(it.sub);
+  if (!img && !label) return false;
+  ctx.save(); ctx.beginPath(); ctx.rect(x, y, W, H); ctx.clip();
+  if (img) {
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(x, y, W, H);
+    const cover = it.fit === 'cover', pad = cover ? 0 : Math.round(Math.min(W, H) * .1);
+    const k = (cover ? Math.max : Math.min)((W - 2 * pad) / img.width, (H - 2 * pad) / img.height), w = img.width * k, h = img.height * k;
+    ctx.drawImage(img, x + (W - w) / 2, y + (H - h) / 2, w, h);
+  } else { // a text sign: the label (and sub line) on a dark panel with an accent line
+    ctx.fillStyle = '#2f2a25'; ctx.fillRect(x, y, W, H);
+    let size = Math.round(H * .2);
+    do { ctx.font = '700 ' + size + 'px "Space Grotesk", sans-serif'; size -= 2; } while (size > 10 && ctx.measureText(label).width > W * .8);
+    const cy = y + H / 2 - (sub ? size * .35 : 0);
+    ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(label, x + W / 2, cy);
+    ctx.fillStyle = '#ff7a59'; ctx.fillRect(x + W / 2 - W * .12, cy + size * .75, W * .24, Math.max(3, size * .08));
+    if (sub) { ctx.fillStyle = '#c7b9a6'; ctx.font = '500 ' + Math.round(size * .42) + 'px Inter, sans-serif'; ctx.fillText(sub, x + W / 2, cy + size * 1.35); }
+  }
+  ctx.restore(); return true;
+}
+function poster(g, x, y, z, ry, kind, a, b, image) {
+  const { x:ctx, t } = canvas(400, 520);
+  ctx.scale(2, 2); POSTERS[kind % POSTERS.length](ctx, a, b); ctx.setTransform(1, 0, 0, 1, 0, 0); t.needsUpdate = true;
+  if (image) loadPicture(image).then(img => { if (paintPicture(ctx, 0, 0, 400, 520, image, img)) t.needsUpdate = true; });
   const p = new THREE.Group(); p.position.set(x, y, z); p.rotation.y = ry; g.add(p);
   piece(p, new THREE.BoxGeometry(.86, 1.1, .04), mat('#4a3f35'), 0, 0, 0, false);
-  piece(p, new THREE.PlaneGeometry(.74, .96), new THREE.MeshStandardMaterial({ map:t, roughness:.7 }), 0, 0, .025, false);
+  // a little self-light so pictures read clearly on the shaded side wall
+  piece(p, new THREE.PlaneGeometry(.74, .96), new THREE.MeshStandardMaterial({ map:t, roughness:.7, emissive:'#ffffff', emissiveMap:t, emissiveIntensity:.45 }), 0, 0, .025, false);
 }
 
 /* ---------- plants (different heights) ---------- */
@@ -111,7 +144,8 @@ function yarnBall(g, x, z, color) {
 
 /* ---------- setup ---------- */
 const ITEMS = [catBed, foodBowl, scratcher, yarnBall];
-export function buildDecor(rooms) {
+export function buildDecor(rooms, images = []) {
+  let n = 0; const nextImage = () => images.length ? images[n++ % images.length] : null;
   rooms.forEach((room, i) => {
     const g = room.group; if (!g) return;
     const r = seeded(room.id);
@@ -119,8 +153,8 @@ export function buildDecor(rooms) {
     if (!room.gold) rug(g, room, r);
     const W = (room.w0 ?? room.w) / 2, D = (room.d0 ?? room.d) / 2; // base size; index.html pushes items outward in wide rooms
     if (!room.glass) {
-      poster(g, -W + .27, 1.65, -.9, Math.PI / 2, i, room.wall, room.rug2);
-      poster(g, -W + .27, 1.5, .5, Math.PI / 2, i + 1, room.rug2, room.wall);
+      poster(g, -W + .27, 1.65, -.9, Math.PI / 2, i, room.wall, room.rug2, nextImage());
+      poster(g, -W + .27, 1.5, .5, Math.PI / 2, i + 1, room.rug2, room.wall, nextImage());
     }
     const pot = ['#e9805f', '#f2c14e', '#7fb5dc', '#b39ae6', '#fff5e6'][i % 5];
     plant(g, W - .7, D - 1.0, 1.5, r, pot);

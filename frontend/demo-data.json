@@ -1,6 +1,19 @@
 {
   "_note": "Demo data, entirely made up. Loaded with ?demo=1; no backend requests are made. Dev rooms first (top row), Test rooms last (bottom row).",
-  "settings": { "user": "", "brand": "Agent Office" },
+  "settings": {
+    "user": "",
+    "brand": "UltraCU",
+    "wall_images": [
+      { "src": "assets/accenture-logo.png", "label": "Accenture" },
+      { "src": "assets/roche-logo.png", "label": "Roche" },
+      { "src": "assets/accenture-1.jpg", "fit": "cover", "label": "Accenture" },
+      { "src": "assets/ultracu.png", "label": "UltraCU", "sub": "Accenture · Roche" }
+    ],
+    "screen_images": [
+      { "src": "assets/accenture-logo.png", "label": "Accenture" },
+      { "src": "assets/roche-logo.png", "label": "Roche" }
+    ]
+  },
   "rooms": [
     { "id": "dev", "name": "Dev · Code" },
     { "id": "build", "name": "Dev · Review & Build" },
