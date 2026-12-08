@@ -21,5 +21,5 @@ node_modules/
 Thumbs.db
 
 # wall images (company logos, internal photos): kept out of the repo
-frontend/assets/*
-!frontend/assets/README.md
+office/assets/*
+!office/assets/README.md
