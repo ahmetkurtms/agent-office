@@ -7,10 +7,6 @@
       { "id": "dev", "name": "Dev office" },
       { "id": "test", "name": "Test office" }
     ],
-    "tools": [
-      { "id": "vm-dashboard", "name": "VM Dashboard" },
-      { "id": "test-case-sync", "name": "Test Case Sync" }
-    ],
     "wall_images": [
       { "src": "assets/accenture-logo.png", "label": "Accenture" },
       { "src": "assets/roche-basel-towers.jpg", "fit": "cover", "focus": [0.5, 0.35], "caption": "Roche · Basel" },

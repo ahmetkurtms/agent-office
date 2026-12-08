@@ -16,6 +16,7 @@
   <nav class="tabs" aria-label="Tools">
     <a class="tab" href="#home" data-tab="home">Home</a>
     <a class="tab" href="#vm" data-tab="vm">VM Dashboard</a>
+    <a class="tab" href="#sync" data-tab="sync">Test Case Sync</a>
     <a class="tab" href="#office" data-tab="office">Agent Office</a>
   </nav>
 </header>
@@ -35,6 +36,12 @@
           <p>Health of our VMs and Kubernetes clusters, with what to do about each problem.</p>
           <p class="tool-live" id="vm-live">Loading…</p>
           <span class="tool-open">Open VM Dashboard →</span>
+        </a>
+        <a class="tool" href="#sync">
+          <div class="tool-head"><span class="tool-icon sync" aria-hidden="true"></span><h3>Test Case Sync</h3></div>
+          <p>Test cases that do not match between the codebase, Azure DevOps and Retina.</p>
+          <p class="tool-live"><span class="muted">Not connected yet</span></p>
+          <span class="tool-open">Open Test Case Sync →</span>
         </a>
         <a class="tool" href="#office">
           <div class="tool-head"><span class="tool-icon office" aria-hidden="true"></span><h3>Agent Office</h3></div>
@@ -58,6 +65,15 @@
 </main>
 <!-- tool tabs: each tool in its own frame, loaded when its tab is first opened and kept while you switch -->
 <div id="panel-vm" class="panel frame-panel" data-panel="vm" data-src="/vm/" data-title="VM Dashboard" hidden></div>
+<!-- Test Case Sync: a placeholder until the tool is added (then: class="panel frame-panel" with data-src, like the others) -->
+<main id="panel-sync" class="panel" data-panel="sync" data-title="Test Case Sync" hidden>
+  <div class="page">
+    <section class="intro">
+      <h1>Test Case Sync</h1>
+      <p>Shows test cases that do not match between the codebase, Azure DevOps and Retina. Not connected yet: when the tool is added, it opens here.</p>
+    </section>
+  </div>
+</main>
 <div id="panel-office" class="panel frame-panel" data-panel="office" data-src="/office/?demo=1" data-title="Agent Office" hidden></div>
 
 <script src="/home.js"></script>

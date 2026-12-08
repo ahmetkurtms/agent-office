@@ -26,7 +26,7 @@
   if (location.hash.startsWith('#/')) { location.replace('/vm/' + location.hash); return; }
 
   /* ---------- tabs ---------- */
-  const TABS = ['home', 'vm', 'office'];
+  const TABS = ['home', 'vm', 'sync', 'office'];
   function showTab() {
     const tab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'home';
     document.querySelectorAll('.tab').forEach(a => {
