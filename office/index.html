@@ -29,6 +29,10 @@ button{font:inherit;color:inherit;cursor:pointer;border:none;background:none}
 .logo i::before,.logo i::after{content:"";position:absolute;top:3px;width:3px;height:3px;border-radius:1px;background:var(--coral)}
 .logo i::before{left:3px}.logo i::after{right:3px}
 .brand b{font-family:"Space Grotesk",sans-serif;font-size:18px;font-weight:700;letter-spacing:-.01em}
+/* inside the UltraCU Home (a frame under its tab bar): no second title bar, only the status pills on the right */
+body.embedded .topbar{justify-content:flex-end;background:none;border-bottom:0;backdrop-filter:none;-webkit-backdrop-filter:none;pointer-events:none}
+body.embedded .topbar>*{pointer-events:auto}
+body.embedded .brand{display:none}
 .pill{display:flex;align-items:center;gap:8px;font-size:13px;padding:7px 12px;border-radius:999px;background:rgba(255,255,255,.7);border:1px solid rgba(59,52,44,.08)}
 .pill b{font-family:"Space Grotesk",sans-serif;font-weight:600}
 .pill.conn{color:var(--muted);font-size:12px}
@@ -185,6 +189,8 @@ const PARAMS = new URLSearchParams(location.search);
 const DEMO = PARAMS.get('demo') === '1';
 const AUTO = PARAMS.get('auto') !== '0';
 const LITE = PARAMS.has('lite');
+const EMBEDDED = (() => { try { return window.self !== window.top; } catch { return true; } })();   // a tab of the UltraCU Home
+document.body.classList.toggle('embedded', EMBEDDED);
 const TOKENS = new Map();   // agentId -> tokens used today
 const PAGE_OPENED = Date.now();
 const $ = id => document.getElementById(id);

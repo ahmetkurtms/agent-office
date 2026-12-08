@@ -52,8 +52,9 @@ const POSTERS = [
   (x, a, b) => { x.fillStyle = '#fff5e6'; x.fillRect(0, 0, 200, 260); x.fillStyle = a; x.fillRect(20, 20, 75, 105); x.fillStyle = b; x.fillRect(105, 20, 75, 105); x.fillStyle = b; x.fillRect(20, 135, 75, 105); x.fillStyle = a; x.beginPath(); x.arc(142, 187, 36, 0, 7); x.fill(); },
 ];
 /* ---------- pictures (wall frames, desk screens) ----------
-   item = "path" or { src, fit:'contain'|'cover', label }: contain (default) suits logos, cover suits photos;
-   label is drawn as plain text while the file is missing. Same-origin files (e.g. assets/...) work. */
+   item = "path" or { src, fit:'contain'|'cover', focus:[x, y], caption, label, sub }: contain (default) suits logos,
+   cover suits photos (focus picks the part kept, caption is written along the bottom); label (and sub) is drawn as a
+   text sign while the file is missing. Same-origin files (e.g. assets/...) work. */
 const IMAGES = new Map();
 const asItem = v => typeof v === 'string' ? { src:v } : v && typeof v === 'object' ? v : null;
 export function loadPicture(v) {
@@ -70,7 +71,18 @@ export function paintPicture(ctx, x, y, W, H, v, img) {
     ctx.fillStyle = '#ffffff'; ctx.fillRect(x, y, W, H);
     const cover = it.fit === 'cover', pad = cover ? 0 : Math.round(Math.min(W, H) * .1);
     const k = (cover ? Math.max : Math.min)((W - 2 * pad) / img.width, (H - 2 * pad) / img.height), w = img.width * k, h = img.height * k;
-    ctx.drawImage(img, x + (W - w) / 2, y + (H - h) / 2, w, h);
+    // focus [x, y] in 0..1: which part of a photo stays in the frame when it is cropped (default: the middle)
+    const [fx, fy] = Array.isArray(it.focus) ? it.focus.map(n => Math.min(1, Math.max(0, Number(n) || 0))) : [.5, .5];
+    ctx.drawImage(img, x + (W - w) * fx, y + (H - h) * fy, w, h);
+    const caption = str(it.caption);
+    if (caption) { // a dark strip along the bottom with the caption, e.g. "Roche · Basel"
+      const band = Math.round(H * .12);
+      let size = Math.round(band * .42);
+      do { ctx.font = '600 ' + size + 'px Inter, sans-serif'; size -= 1; } while (size > 9 && ctx.measureText(caption).width > W * .88);
+      ctx.fillStyle = 'rgba(24,20,17,.74)'; ctx.fillRect(x, y + H - band, W, band);
+      ctx.fillStyle = '#ffffff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText(caption, x + W * .06, y + H - band / 2);
+    }
   } else { // a text sign: the label (and sub line) on a dark panel with an accent line
     ctx.fillStyle = '#2f2a25'; ctx.fillRect(x, y, W, H);
     let size = Math.round(H * .2);

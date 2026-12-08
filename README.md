@@ -1,20 +1,37 @@
-# Agent Office
+# UltraCU
 
-A 3D office view for multi-agent workflows. Each agent sits at a desk, wakes up when it gets work and goes back to sleep
-when it is done. Messages between agents show up in the side feed and as envelopes flying between desks.
+The team's tools in one place. Each tool has its own tab; the Home tab shows how each one is doing and holds the
+connections (Navify, Azure DevOps, Retina, the codebase) that the tools use, entered once.
 
-## Run the demo
+| Tab | What it is | Folder |
+|---|---|---|
+| Home | Tool summaries and the connections screen | `home/` |
+| VM Dashboard | Health of the VMs and Kubernetes clusters | `vm-dashboard/` ([its README](vm-dashboard/README.md)) |
+| Agent Office | 3D office of the Dev and Test team agents | `office/` |
 
-```bash
-cd frontend
-python -m http.server 8000
-```
+One server runs everything: the VM Dashboard backend (Python) serves the Home page at `/`, the dashboard at `/vm/`
+and the Agent Office at `/office/`.
 
-Open http://127.0.0.1:8000/?demo=1. Demo mode uses sample agents and needs no backend.
+## Run
 
-## Backend API
+Windows: double-click `start.bat` (demo data: `start-demo.bat`). macOS/Linux: `./start.command` (demo:
+`./start-demo.command`). The first run sets up Python and builds the dashboard UI; it needs Python 3.10+ and
+Node.js 18+. Then open http://127.0.0.1:8000.
 
-The frontend expects these endpoints (details at the top of `frontend/index.html`):
+Options are passed on to the server, for example `start.bat --port 8080`.
+
+## Connections
+
+The Home tab asks for each tool's address, user name and token in one place. They are saved on this computer only,
+in `vm-dashboard/data/` (git ignores it): the Navify token in `navify-token` (used by the VM Dashboard), the others
+in `credentials.json` (for the Azure DevOps, Retina and codebase tools to come). A saved token is never sent back to
+the browser.
+
+## Agent Office
+
+The office runs on demo data until its backend exists. It can also be opened on its own: `cd office`,
+`python -m http.server 8000`, then http://127.0.0.1:8000/?demo=1. The endpoints it expects are listed at the top of
+`office/index.html`:
 
 | Endpoint | Purpose |
 |---|---|
