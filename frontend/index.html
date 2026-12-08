@@ -1151,6 +1151,25 @@ canvasEl.addEventListener('pointermove', e => {
   const key = h ? (h.agent || h.room) : null, old = hovered ? (hovered.agent || hovered.room) : null;
   if (key !== old) { hovered = h; highlightRoom(selectedRoom); canvasEl.style.cursor = h ? 'pointer' : 'default'; }
 });
+/* zoom (wheel, touchpad scroll and pinch) toward the point under the cursor, in proportion to the scroll amount.
+   OrbitControls' own wheel zoom takes a fixed step per event, so a touchpad's many small events made it jump back and forth. */
+const GROUND = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), zoomAt = new THREE.Vector3();
+addEventListener('wheel', e => {
+  if (e.ctrlKey) e.preventDefault();              // a pinch anywhere on the page never zooms the page itself
+  if (e.target !== canvasEl) return;
+  e.preventDefault(); e.stopPropagation();        // capture phase: OrbitControls never sees the wheel
+  const px = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1);
+  const step = THREE.MathUtils.clamp(px * (e.ctrlKey ? .01 : .001), -.25, .25);   // a pinch sends small deltas
+  const dist = camera.position.distanceTo(controls.target);
+  const s = THREE.MathUtils.clamp(dist * Math.exp(step), controls.minDistance, controls.maxDistance) / dist;
+  if (Math.abs(s - 1) < 1e-4) return;
+  mouse.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(mouse, camera);
+  if (!ray.ray.intersectPlane(GROUND, zoomAt)) zoomAt.copy(controls.target);
+  flight = null;
+  camera.position.sub(zoomAt).multiplyScalar(s).add(zoomAt);
+  controls.target.sub(zoomAt).multiplyScalar(s).add(zoomAt);
+}, { capture:true, passive:false });
 canvasEl.addEventListener('pointerdown', e => { downAt = [e.clientX, e.clientY]; });
 canvasEl.addEventListener('pointerup', e => {
   if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;   // it was a drag
