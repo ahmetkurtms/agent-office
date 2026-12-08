@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<!-- same theme choice as the VM Dashboard (its Settings page stores it under "theme") -->
+<script>try{var t=JSON.parse(localStorage.getItem("theme"));if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect x='1' y='1' width='6' height='6' rx='1.5' fill='%232f6fbf'/><rect x='9' y='1' width='6' height='6' rx='1.5' fill='%2393b4e0'/><rect x='1' y='9' width='6' height='6' rx='1.5' fill='%2393b4e0'/><rect x='9' y='9' width='6' height='6' rx='1.5' fill='%232f6fbf'/></svg>">
+<link rel="stylesheet" href="/home.css">
+<title>UltraCU</title>
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="#home" title="Home"><img class="brand-logo" src="/assets/roche-logo.svg" alt="Roche"><span class="brand-sep" aria-hidden="true"></span>UltraCU</a>
+  <nav class="tabs" aria-label="Tools">
+    <a class="tab" href="#home" data-tab="home">Home</a>
+    <a class="tab" href="#vm" data-tab="vm">VM Dashboard</a>
+    <a class="tab" href="#office" data-tab="office">Agent Office</a>
+  </nav>
+</header>
+
+<main id="panel-home" class="panel" data-panel="home">
+  <div class="page">
+    <section class="intro">
+      <h1>Team tools</h1>
+      <p>Every tool has its own tab. Connect your accounts once below: each tool uses them from there.</p>
+    </section>
+
+    <section aria-labelledby="tools-title">
+      <h2 id="tools-title">Tools</h2>
+      <div class="tools">
+        <a class="tool" href="#vm">
+          <div class="tool-head"><span class="tool-icon vm" aria-hidden="true"></span><h3>VM Dashboard</h3></div>
+          <p>Health of our VMs and Kubernetes clusters, with what to do about each problem.</p>
+          <p class="tool-live" id="vm-live">Loading…</p>
+          <span class="tool-open">Open VM Dashboard →</span>
+        </a>
+        <a class="tool" href="#office">
+          <div class="tool-head"><span class="tool-icon office" aria-hidden="true"></span><h3>Agent Office</h3></div>
+          <p>The Dev and Test team agents at work, and the messages between them.</p>
+          <p class="tool-live" id="office-live">Loading…</p>
+          <span class="tool-open">Open Agent Office →</span>
+        </a>
+      </div>
+    </section>
+
+    <section aria-labelledby="conn-title">
+      <div class="section-head">
+        <h2 id="conn-title">Connections</h2>
+        <span class="muted" id="conn-summary"></span>
+      </div>
+      <p class="muted note">Saved on this computer only (in <code>vm-dashboard/data/</code>). A saved token or password is never shown again: leave its field empty to keep it.</p>
+      <div id="connections" class="connections"></div>
+      <div id="offline" class="error-box" hidden>The app's server is not running, so connections cannot be saved. Start it with <code>start.bat</code> (Mac: <code>./start.command</code>) and open <code>http://127.0.0.1:8000</code>.</div>
+    </section>
+  </div>
+</main>
+<!-- tool tabs: each tool in its own frame, loaded when its tab is first opened and kept while you switch -->
+<div id="panel-vm" class="panel frame-panel" data-panel="vm" data-src="/vm/" data-title="VM Dashboard" hidden></div>
+<div id="panel-office" class="panel frame-panel" data-panel="office" data-src="/office/?demo=1" data-title="Agent Office" hidden></div>
+
+<script src="/home.js"></script>
+</body>
+</html>
