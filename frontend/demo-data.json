@@ -1,8 +1,12 @@
 {
-  "_note": "Demo data, entirely made up. Loaded with ?demo=1; no backend requests are made. Dev rooms first (top row), Test rooms last (bottom row).",
+  "_note": "Demo data, entirely made up. Loaded with ?demo=1; no backend requests are made. Two offices (Dev, Test) with the six workflow areas from docs/WORKFLOW.md; the CEO room is shared. Room order = layout: first three in the back row, last three in the front row.",
   "settings": {
     "user": "",
     "brand": "UltraCU",
+    "offices": [
+      { "id": "dev", "name": "Dev office" },
+      { "id": "test", "name": "Test office" }
+    ],
     "wall_images": [
       { "src": "assets/accenture-logo.png", "label": "Accenture" },
       { "src": "assets/roche-logo.png", "label": "Roche" },
@@ -15,19 +19,38 @@
     ]
   },
   "rooms": [
-    { "id": "dev", "name": "Dev · Code" },
-    { "id": "build", "name": "Dev · Review & Build" },
-    { "id": "qa", "name": "Test · Planning" },
-    { "id": "test-lab", "name": "Test · Lab" }
+    { "id": "dev-retina", "name": "Retina", "office": "dev", "theme": "retina" },
+    { "id": "dev-azure", "name": "Azure DevOps", "office": "dev", "theme": "azure-devops" },
+    { "id": "dev-codebase", "name": "Codebase", "office": "dev", "theme": "codebase" },
+    { "id": "dev-dashboard", "name": "Dashboard", "office": "dev", "theme": "dashboard" },
+    { "id": "dev-feature", "name": "New Feature", "office": "dev", "theme": "new-feature" },
+    { "id": "dev-coverage", "name": "Code Coverage", "office": "dev", "theme": "code-coverage" },
+    { "id": "test-retina", "name": "Retina", "office": "test", "theme": "retina" },
+    { "id": "test-azure", "name": "Azure DevOps", "office": "test", "theme": "azure-devops" },
+    { "id": "test-codebase", "name": "Codebase", "office": "test", "theme": "codebase" },
+    { "id": "test-dashboard", "name": "Dashboard", "office": "test", "theme": "dashboard" },
+    { "id": "test-feature", "name": "New Feature", "office": "test", "theme": "new-feature" },
+    { "id": "test-coverage", "name": "Test Coverage", "office": "test", "theme": "code-coverage" }
   ],
   "agents": [
-    { "id": "ceo", "name": "CEO", "room": "ceo", "schedule": "When you talk", "description": "The only agent you talk to; hands work to the Dev and Test teams." },
-    { "id": "backend-dev", "name": "Backend Dev", "room": "dev", "schedule": "On request", "description": "API and service changes; fixes backend bugs.", "sample_task": "Refactor order service" },
-    { "id": "frontend-dev", "name": "Frontend Dev", "room": "dev", "schedule": "On request", "description": "UI changes; fixes frontend bugs.", "sample_task": "Fix lint warnings" },
-    { "id": "code-reviewer", "name": "Code Reviewer", "room": "build", "schedule": "On new changes", "description": "Reviews changes before they are built.", "sample_task": "Review open pull requests" },
-    { "id": "build-agent", "name": "Build Agent", "room": "build", "schedule": "On approved changes", "description": "Builds and deploys to the test environment, then tells the Test team.", "sample_task": "Dependency check" },
-    { "id": "test-lead", "name": "Test Lead", "room": "qa", "schedule": "When a build is ready", "description": "Plans test runs, assigns testers, reports results.", "sample_task": "Update test plan" },
-    { "id": "ui-tester", "name": "UI Tester", "room": "test-lab", "schedule": "When assigned", "description": "Runs UI test cases; reports bugs to the Dev team.", "sample_task": "UI smoke suite" },
-    { "id": "api-tester", "name": "API Tester", "room": "test-lab", "schedule": "When assigned", "description": "Runs API test cases; reports bugs to the Dev team.", "sample_task": "API contract check" }
+    { "id": "ceo", "name": "CEO", "room": "ceo", "description": "The only agent you talk to; hands work to the Dev and Test offices." },
+
+    { "id": "dev-bug-fixer", "name": "Bug Fixer", "room": "dev-retina", "trigger": "schedule", "schedule": "Weekdays 08:00", "description": "Reads opened bugs on Retina and suggests a fix for each." },
+    { "id": "dev-backlog-fixer", "name": "Backlog Bug Fixer", "room": "dev-azure", "trigger": "ceo", "description": "Reads opened bugs in the Azure DevOps backlog; sends fix suggestions to the Fix MR Writer." },
+    { "id": "dev-mr-writer", "name": "Fix MR Writer", "room": "dev-codebase", "trigger": "event", "schedule": "When a fix is suggested", "description": "Turns fix suggestions into a recommendation merge request draft. Does not open it." },
+    { "id": "dev-vuln-scanner", "name": "Dev Library Scanner", "room": "dev-codebase", "trigger": "schedule", "schedule": "Nightly 02:00", "description": "Checks the product's libraries and frameworks against CVE databases." },
+    { "id": "dev-vm-monitor", "name": "Dev VM Monitor", "room": "dev-dashboard", "trigger": "schedule", "schedule": "Every hour", "description": "Reads the Grafana Dev VM health dashboard." },
+    { "id": "dev-feature-advisor", "name": "Feature Advisor", "room": "dev-feature", "trigger": "event", "schedule": "New feature file on Google Drive", "description": "Reads the feature file's requirements and gives development recommendations." },
+    { "id": "dev-requirements", "name": "Requirements Reader", "room": "dev-coverage", "trigger": "ceo", "description": "Reads feature files and Retina PRQs and USPs. What it gives the Dev team is not decided yet." },
+
+    { "id": "test-ready-explainer", "name": "Ready-to-Test Explainer", "room": "test-retina", "trigger": "schedule", "schedule": "Weekdays 08:30", "description": "Explains the fix behind each Ready to test bug." },
+    { "id": "test-sync-checker", "name": "Sync Checker", "room": "test-retina", "trigger": "schedule", "schedule": "Every 4 hours", "description": "Compares Retina with Azure DevOps; finds test runs and backlog items missing on Retina." },
+    { "id": "test-pipeline-fixer", "name": "Pipeline Fixer", "room": "test-azure", "trigger": "event", "schedule": "When a pipeline fails", "description": "Reads why a pipeline failed and suggests a fix." },
+    { "id": "test-branch-keeper", "name": "Branch Keeper", "room": "test-azure", "trigger": "schedule", "schedule": "Fridays 17:00", "description": "Lists old branches and pipelines to delete or maintain. Deletes nothing." },
+    { "id": "test-vuln-scanner", "name": "Test Library Scanner", "room": "test-codebase", "trigger": "schedule", "schedule": "Nightly 02:30", "description": "Checks the test code's libraries and frameworks against CVE databases." },
+    { "id": "test-precheck", "name": "Commit Pre-check", "room": "test-codebase", "trigger": "event", "schedule": "On git commit / push", "description": "Checks scenario outlines and duplicate test IDs in the changes or the whole codebase." },
+    { "id": "test-vm-monitor", "name": "Test VM Monitor", "room": "test-dashboard", "trigger": "schedule", "schedule": "Every hour", "description": "Reads the Grafana Test VM health dashboard." },
+    { "id": "test-case-designer", "name": "Test Case Designer", "room": "test-feature", "trigger": "event", "schedule": "New feature file on Google Drive", "description": "Recommends new test cases from the feature file's requirements." },
+    { "id": "test-coverage", "name": "Coverage Analyst", "room": "test-coverage", "trigger": "ceo", "description": "Coverage % from feature files, Retina PRQs and USPs, and the codebase; finds gaps and recommends test cases." }
   ]
 }
