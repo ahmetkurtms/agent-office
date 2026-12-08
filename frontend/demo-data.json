@@ -7,6 +7,10 @@
       { "id": "dev", "name": "Dev office" },
       { "id": "test", "name": "Test office" }
     ],
+    "tools": [
+      { "id": "vm-dashboard", "name": "VM Dashboard" },
+      { "id": "test-case-sync", "name": "Test Case Sync" }
+    ],
     "wall_images": [
       { "src": "assets/accenture-logo.png", "label": "Accenture" },
       { "src": "assets/roche-logo.png", "label": "Roche" },

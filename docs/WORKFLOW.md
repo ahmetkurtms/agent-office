@@ -135,7 +135,7 @@ and **Azure DevOps (Test)**, and both are the same script.
 | **Triggers** | Mixed. Some work starts from the CEO, some agents run on a schedule. The UI should show each agent's trigger. |
 | **Diagram highlights** | Mean nothing. All items are equal. |
 | **Room names** | The Code Coverage area is called **Test Coverage** in the Test office. |
-| **Other tools** | Two web tools the team already built will be added to this project as **new tabs/pages**. |
+| **Other tools** | Two web tools the team already built become tabs next to the office: **VM Dashboard** and **Test Case Sync**. The office only shows the agents; VM health lives in the VM Dashboard tab. |
 | **Access** | Retina and Azure DevOps both have APIs. A **setup (landing) page** collects the API keys and credentials. |
 
 **Credentials on the setup page:** keys are sent to the backend and stored there (outside the repo, not in
@@ -148,7 +148,7 @@ logs or `output/` (see the secrets rule in [CLAUDE.md](../CLAUDE.md)).
 
 1. **Code Coverage, Dev lane:** what does the Dev team get out of this area? (Not decided yet.)
 2. **USP:** what it stands for is unknown. PRQ = product requirements.
-3. **The two web tools:** are they the VM health dashboard and the sync (mismatch) tool? What should their tabs be
-   called, and are they embedded as they are or rebuilt inside this frontend?
+3. **The two web tools (VM Dashboard, Test Case Sync):** embedded as they are (a frame showing their own address) or
+   rebuilt inside this frontend?
 4. **Commit pre-check:** should it block the commit/push when it finds an issue, or only warn? Does it run on commit,
    on push, or both?

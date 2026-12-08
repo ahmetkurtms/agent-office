@@ -40,6 +40,18 @@ button{font:inherit;color:inherit;cursor:pointer;border:none;background:none}
 .btn{padding:7px 12px;font-size:13px;font-weight:500;border-radius:999px;background:rgba(255,255,255,.7);border:1px solid rgba(59,52,44,.08);transition:background .15s}
 .btn:hover{background:#fff}
 
+/* tabs: the office and the team's other web tools */
+.tabs{display:flex;gap:2px;margin-left:18px}
+.tabs button{font-size:13.5px;font-weight:600;padding:7px 13px;border-radius:10px;color:#6d6357;transition:background .15s,color .15s}
+.tabs button:hover{background:rgba(255,255,255,.7)}
+.tabs button[aria-selected="true"]{background:#fff;color:var(--ink);box-shadow:0 1px 4px rgba(90,70,50,.12)}
+.tool-page{position:fixed;top:60px;left:0;right:0;bottom:0;z-index:4;background:var(--cream);display:grid;place-items:center}
+.tool-page iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff}
+.tool-empty{max-width:440px;padding:28px 30px;text-align:center}
+.tool-empty h1{font-family:"Space Grotesk",sans-serif;font-size:22px;font-weight:600;margin-bottom:8px}
+.tool-empty p{font-size:14px;line-height:1.5;color:var(--muted)}
+.on-tool .feed-box,.on-tool .command,.on-tool #labels,.on-tool .vignette{display:none}
+
 /* office switch (Dev office / Test office) */
 .seg{display:flex;gap:2px;padding:3px;margin-left:16px;border-radius:999px;background:rgba(255,255,255,.7);border:1px solid rgba(59,52,44,.08)}
 .seg button{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;padding:6px 13px;border-radius:999px;color:#6d6357;transition:background .15s,color .15s}
@@ -108,7 +120,7 @@ button{font:inherit;color:inherit;cursor:pointer;border:none;background:none}
 <div id="labels"></div>
 
 <header class="topbar">
-  <div class="brand"><div class="logo"><i></i></div><b id="brand">Agent Office</b><nav class="seg" id="officeSwitch" aria-label="Office" hidden></nav></div>
+  <div class="brand"><div class="logo"><i></i></div><b id="brand">Agent Office</b><nav class="tabs" id="tabs" role="tablist" aria-label="Pages"></nav><nav class="seg" id="officeSwitch" aria-label="Office" hidden></nav></div>
   <div class="pill conn" id="conn" hidden></div>
   <div class="pill"><span class="dot" id="activeDot"></span><b id="active">0</b> working</div>
   <div class="pill"><b id="tokens">0</b> tokens today</div>
@@ -121,6 +133,10 @@ button{font:inherit;color:inherit;cursor:pointer;border:none;background:none}
   <ul class="feed" id="feed"><li class="empty">Messages between you, the CEO and the agents show up here.</li></ul>
 </aside>
 
+<main class="tool-page" id="toolPage" hidden>
+  <div class="tool-empty glass" id="toolEmpty"><h1 id="toolTitle"></h1><p>Not connected yet. When the tool is added, it opens here.</p></div>
+</main>
+
 <form class="command glass" id="command" autocomplete="off">
   <span class="tag">CEO</span>
   <input id="commandInput" maxlength="600" placeholder="Tell the CEO what you need…">
@@ -131,11 +147,13 @@ button{font:inherit;color:inherit;cursor:pointer;border:none;background:none}
 /*
  * Agent Office frontend. Open with ?demo=1 to run without a backend.
  * Other URL flags: ?auto=0 (demo: nothing runs until you ask the CEO), ?lite (lighter rendering), #task=... (demo: ask the CEO on load),
- * ?office=<id> (which office to show first; otherwise the last one shown, then the first).
+ * ?office=<id> (which office to show first; otherwise the last one shown, then the first), ?tab=<tool id> (open a tool tab).
  *
  * Backend contract (everything the page calls):
- *   GET  /api/agents          → { settings:{user, brand, offices?, wall_images?, screen_images?}, rooms:[Room], agents:[Agent] }
+ *   GET  /api/agents          → { settings:{user, brand, offices?, tools?, wall_images?, screen_images?}, rooms:[Room], agents:[Agent] }
  *        offices = [{id, name}]: names and order for the office switch (e.g. Dev office / Test office)
+ *        tools = [{id, name, url?}]: tabs next to the office (default: VM Dashboard, Test Case Sync); with a url (http(s) or
+ *          relative) the tab shows that page in a frame, without one a "not connected yet" note
  *        wall_images / screen_images = ["assets/x.png" | {src, fit?:'contain'|'cover', label?}]
  *        pictures for the wall frames and for sleeping agents' desk screens; label = text shown while the file is missing
  *        Room = { id, name?, office?, theme? }   office: which office the room is in; theme: look and furniture
@@ -609,7 +627,7 @@ const THEME_DECOR = {
   retina:g => { shelf(g, -3.3, -3.3, 2.4, ['#ef8fa2', '#e7d6a8', '#a9c1d6', '#b9cfb0']); plant(g, 4.2, 2.6); },
   'azure-devops':g => rackRow(g, -4.35, [-2.4, -1.15]),
   codebase:g => shelf(g, 3.3, -3.3, 2.0, ['#a9c1d6', '#cdb8dc', '#b9cfb0', '#8a98d8']),
-  dashboard:(g, room) => { rackRow(g, -4.35, [-2.4, -1.15]); vmBoard(g, room); },
+  dashboard:g => { rackRow(g, -4.35, [-2.4, -1.15]); plant(g, 4.2, 2.6); },
   'new-feature':g => plant(g, -4.2, 2.6),
   'code-coverage':g => {
     const globe = new THREE.Mesh(new THREE.IcosahedronGeometry(.42, 1), mat('#9fd0c8', { flatShading:true }));
@@ -619,39 +637,6 @@ const THEME_DECOR = {
   },
 };
 
-/* VM health board (dashboard rooms): a made-up Grafana-style panel that drifts slowly; only a picture, no data */
-const vmBoards = [];
-function vmBoard(g, room) {
-  const s = canvasTexture(640, 360), w = 2.6, h = w * 360 / 640, x = 3.6, z = .9;
-  box(g, .1, 1.9, .1, '#8d8276', x - 1.2, .95, z - .06, .03); box(g, .1, 1.9, .1, '#8d8276', x + 1.2, .95, z - .06, .03);
-  box(g, w + .16, h + .16, .08, '#4a443d', x, 2.0, z - .06, .03);
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map:s.t, toneMapped:false }));
-  m.position.set(x, 2.0, z - .01); g.add(m);
-  let seed = 0; for (const ch of room.id) seed = (seed * 31 + ch.charCodeAt(0)) % 997;
-  const office = OFFICES.find(f => f.id === room.office);
-  const b = { ...s, room, seed, title:(office ? office.name + ' · ' : '') + 'VM health' };
-  vmBoards.push(b); drawVmBoard(b, 0);
-}
-function drawVmBoard(b, t) {
-  const { ctx } = b, k = b.seed;
-  ctx.fillStyle = '#1d1c22'; ctx.fillRect(0, 0, 640, 360);
-  ctx.fillStyle = '#d9d4cc'; ctx.font = '600 22px Inter'; ctx.fillText(b.title, 24, 38);
-  ctx.fillStyle = '#7fd08f'; ctx.beginPath(); ctx.arc(612, 31, 7, 0, Math.PI * 2); ctx.fill();
-  const wave = (i, f) => .5 + .32 * Math.sin(t * f + i * .45 + k) + .12 * Math.sin(t * f * 2.3 + i * 1.1 + k * 2);
-  [['CPU', 30 + 20 * wave(0, .3)], ['Memory', 52 + 14 * wave(3, .2)], ['Disk', 68 + 8 * wave(7, .05)]].forEach(([name, v], i) => {
-    const x = 24 + i * 204;
-    ctx.fillStyle = '#26252d'; roundRect(ctx, x, 58, 188, 92, 10); ctx.fill();
-    ctx.fillStyle = '#9b958c'; ctx.font = '500 16px Inter'; ctx.fillText(name, x + 14, 84);
-    ctx.fillStyle = v > 85 ? '#ff8a66' : v > 70 ? '#f2c14e' : '#7fd08f'; ctx.font = '700 40px "Space Grotesk"'; ctx.fillText(Math.round(v) + '%', x + 14, 134);
-  });
-  ctx.fillStyle = '#26252d'; roundRect(ctx, 24, 166, 592, 170, 10); ctx.fill();
-  [['#6cb4ff', .3, 0], ['#f2c14e', .2, 3]].forEach(([color, f, off]) => {
-    ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.beginPath();
-    for (let i = 0; i <= 40; i++) { const px = 40 + i * 14, py = 318 - wave(i + off - t * 2, f) * 130; i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }
-    ctx.stroke();
-  });
-  b.t.needsUpdate = true;
-}
 ROOMS.forEach(o => THEME_DECOR[o.key]?.(o.group, o));
 
 /* ---------- wall cards: mood board (design studio) and feature-file pages (new feature rooms); procedural, no files ---------- */
@@ -884,6 +869,46 @@ function buildOfficeSwitch() {
     const badge = el('span', 'n'); badge.hidden = true;
     b.append(el('span', null, f.name), badge);
     b.onclick = () => switchOffice(f.id);
+    nav.append(b);
+  });
+}
+/* ---------- tabs: the office and the team's other web tools (settings.tools) ---------- */
+const DEFAULT_TOOLS = [{ id:'vm-dashboard', name:'VM Dashboard' }, { id:'test-case-sync', name:'Test Case Sync' }];
+const safeUrl = u => {   // http(s) or a path on this server; anything else (javascript:, data:, …) is ignored
+  if (typeof u !== 'string' || !u.trim()) return null;
+  try { const x = new URL(u, location.href); return /^https?:$/.test(x.protocol) ? x.href : null; } catch { return null; }
+};
+const TOOLS = (Array.isArray(apiSettings.tools) ? apiSettings.tools : DEFAULT_TOOLS)
+  .filter(t => validRoomId(t?.id) && t.id !== 'office' && typeof t.name === 'string').slice(0, 6)
+  .map(t => ({ id:t.id, name:t.name.slice(0, 30), url:safeUrl(t.url), frame:null }));
+let TAB = 'office';
+function setTab(id) {
+  const tool = TOOLS.find(t => t.id === id) || null;
+  TAB = tool ? tool.id : 'office';
+  document.body.classList.toggle('on-tool', !!tool);
+  $('toolPage').hidden = !tool;
+  $('officeSwitch').hidden = !!tool || OFFICES.length < 2;
+  $('tabs').querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === TAB)));
+  if (tool) {
+    // one frame per tool, made on first open and kept, so switching tabs does not reload the tool
+    if (tool.url && !tool.frame) {
+      tool.frame = el('iframe'); tool.frame.title = tool.name; tool.frame.referrerPolicy = 'no-referrer'; tool.frame.src = tool.url;
+      $('toolPage').append(tool.frame);
+    }
+    TOOLS.forEach(t => { if (t.frame) t.frame.hidden = t !== tool; });
+    $('toolEmpty').hidden = !!tool.url;
+    $('toolTitle').textContent = tool.name;
+  }
+  const url = new URL(location.href);
+  if (tool) url.searchParams.set('tab', tool.id); else url.searchParams.delete('tab');
+  history.replaceState(null, '', url);
+}
+function buildTabs() {
+  const nav = $('tabs');
+  nav.hidden = !TOOLS.length;
+  [{ id:'office', name:'Office' }, ...TOOLS].forEach(t => {
+    const b = el('button', null, t.name); b.type = 'button'; b.dataset.tab = t.id; b.setAttribute('role', 'tab');
+    b.onclick = () => setTab(t.id);
     nav.append(b);
   });
 }
@@ -1483,7 +1508,7 @@ function updateRoomNames() {
 
 /* ---------- render loop ---------- */
 const clock = new THREE.Clock();
-let ledT = 0, vmT = 0;
+let ledT = 0;
 function animateAgent(a, t, dt) {
   const asleep = a.state === 'sleeping' || a.state === 'queued';
   a.cat.setState(asleep ? 'sleeping' : a.state);
@@ -1501,22 +1526,25 @@ function animateAgent(a, t, dt) {
 }
 function loop() {
   const dt = Math.min(clock.getDelta(), .05), t = clock.elapsedTime;
+  updateEnvelopes(dt);   // also behind a tool tab: a landing envelope hands work to the next agent
+  requestAnimationFrame(loop);
+  if (TAB !== 'office') return;   // a tool tab covers the office: skip drawing it
   updateFlight(dt);
   AGENTS.forEach(a => animateAgent(a, t, dt));
-  updateEnvelopes(dt); animateSubAgents(t, dt);
+  animateSubAgents(t, dt);
   if (t - ledT > .16) { ledT = t; drawLeds(t); }
-  if (t - vmT > .5) { vmT = t; vmBoards.forEach(b => { if (roomShown(b.room)) drawVmBoard(b, t); }); }
   controls.update();
   renderer.render(scene, camera);
   updateLabels();
   updateRoomNames();
-  requestAnimationFrame(loop);
 }
 addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); fitView(); });
 
 /* ---------- start ---------- */
 buildOfficeSwitch();
 setOffice(firstOffice());
+buildTabs();
+setTab(PARAMS.get('tab'));
 if (DEMO) { setConn('demo', 'Demo · no backend'); demo.start(); }
 else if (!apiAgents.length) {
   setConn('off', 'No server');
