@@ -1,0 +1,21 @@
+# personal config
+agents.json
+CLAUDE.local.md
+
+# runtime data: run logs, events, outputs, memory contents
+events.jsonl
+runs/
+output/
+memory/
+*.log
+
+# secrets
+.env
+.env.*
+
+# python / node / system
+__pycache__/
+*.pyc
+node_modules/
+.DS_Store
+Thumbs.db
