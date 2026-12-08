@@ -1,12 +1,15 @@
 import { Server } from "lucide-react";
 import { useEffect, useState } from "react";
+import { EMBEDDED } from "../hooks";
 
 const SEEN_KEY = "introSeen";
 const SHOW_MS = 1100; // then it fades out (INTRO_FADE_MS), about 1.4 s in all
 const INTRO_FADE_MS = 300;
 
-/** Once per browser tab (sessionStorage), and never for people who asked their system for less motion. */
+/** Once per browser tab (sessionStorage), and never for people who asked their system for less motion, nor inside
+ *  the UltraCU Home. */
 function shouldShow(): boolean {
+  if (EMBEDDED) return false;
   try {
     if (sessionStorage.getItem(SEEN_KEY)) return false;
   } catch {

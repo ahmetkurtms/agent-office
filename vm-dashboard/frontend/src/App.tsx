@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, useNavifyJobs, usePolling } from "./api";
 import { Intro } from "./components/Intro";
 import { timeAgo, timeLeft, timeUntil } from "./format";
-import { useTheme } from "./hooks";
+import { EMBEDDED, useTheme } from "./hooks";
 import { AddPage } from "./pages/AddPage";
 import { OverviewPage } from "./pages/Overview";
 import { SettingsPage } from "./pages/Settings";
@@ -133,11 +133,14 @@ export default function App() {
             <ArrowLeft size={16} aria-hidden /> Back
           </button>
         )}
+        {/* in the UltraCU Home the tab is already called VM Dashboard: here this link is just "All VMs" */}
         <a className="brand" href="#/" title="All VMs">
-          <span className="brand-mark" aria-hidden>
-            <Server size={17} />
-          </span>
-          VM Dashboard
+          {!EMBEDDED && (
+            <span className="brand-mark" aria-hidden>
+              <Server size={17} />
+            </span>
+          )}
+          {EMBEDDED ? "All VMs" : "VM Dashboard"}
         </a>
         {crumb && (
           <h1 className="page-title">

@@ -31,3 +31,13 @@ export function useTheme(): [Theme, (t: Theme) => void] {
   }, [theme]);
   return [theme, setTheme];
 }
+
+/** The dashboard runs in a tab of the UltraCU Home (a frame): that tab bar already names it, so the dashboard's own
+ *  title and its opening animation are left out. */
+export const EMBEDDED: boolean = (() => {
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true; // a cross-origin parent: still a frame
+  }
+})();
