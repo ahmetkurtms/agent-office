@@ -97,6 +97,12 @@ every pod of a namespace), when you ask it to.
 
 It runs locally and listens on `127.0.0.1` only. Kubeconfig contents never leave the backend.
 
+**In the UltraCU repository** this backend is the server for all the tools: it serves the Home page (`../home/`) at
+`/`, this dashboard at `/vm/` and the Agent Office (`../office/`) at `/office/`. The Home page also saves the other
+tools' credentials through `GET /api/credentials` and `PUT` / `DELETE /api/credentials/{azure_devops|retina|codebase}`
+(in `data/credentials.json`; the secret is never returned). Old links such as `http://127.0.0.1:8000/#/vm/...` are
+forwarded to `/vm/#/vm/...`.
+
 ## Requirements
 
 - Python 3.10+ and Node.js 18+ (Node is only needed to build the UI)
@@ -128,7 +134,8 @@ It runs locally and listens on `127.0.0.1` only. Kubeconfig contents never leave
 
 1. Double-click `start.bat`, or run it from a terminal. The first run creates the Python
    environment and builds the UI. When a `git pull` changes the UI, the next start rebuilds it by itself.
-2. Open http://127.0.0.1:8000.
+2. Open http://127.0.0.1:8000/vm/ (http://127.0.0.1:8000 is the UltraCU Home page, with this dashboard in its
+   **VM Dashboard** tab). The repository root has `start.bat` / `start.command` too, which run this one.
 3. The first time, the app opens on **Welcome to VM Dashboard** (later: **+ Add VM**). Paste a Navify API
    token and click **Connect**, tick the VMs you want and click **Add**. Or, under **Have a kubeconfig?**,
    upload a kubeconfig file or paste its text. The app saves each kubeconfig and checks those VMs right away.
@@ -149,7 +156,7 @@ VMs is turned off in demo mode.
    comes with macOS is usually too old).
 2. Double-click `start.command` in Finder, or run `./start.command` in Terminal. The first run creates the
    Python environment and builds the UI, and later starts rebuild it when the UI changed. Stop the app with Ctrl+C or by closing the Terminal window.
-3. Open http://127.0.0.1:8000 and add VMs as above.
+3. Open http://127.0.0.1:8000/vm/ (or the **VM Dashboard** tab of http://127.0.0.1:8000) and add VMs as above.
 
 For the demo, double-click `start-demo.command` (or run `./start.command --demo`). The same scripts work on Linux.
 
@@ -403,7 +410,7 @@ cd backend
 
 ```bash
 cd backend && .venv/Scripts/pip install -r requirements-dev.txt && .venv/Scripts/python -m pytest
-cd frontend && npm run dev     # UI with hot reload on :5173, proxies /api to the backend on :8000
+cd frontend && npm run dev     # UI with hot reload at http://127.0.0.1:5173/vm/, proxies /api to the backend on :8000
 ```
 
 | Path | What it does |
