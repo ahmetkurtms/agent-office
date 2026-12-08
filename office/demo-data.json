@@ -5,8 +5,12 @@
     "brand": "UltraCU",
     "wall_images": [
       { "src": "assets/accenture-logo.png", "label": "Accenture" },
+      { "src": "assets/roche-basel-towers.jpg", "fit": "cover", "focus": [0.5, 0.35], "caption": "Roche · Basel" },
+      { "src": "assets/accenture-buenos-aires.jpg", "fit": "cover", "focus": [0.42, 0.3], "caption": "Accenture · Buenos Aires" },
       { "src": "assets/roche-logo.png", "label": "Roche" },
-      { "src": "assets/accenture-1.jpg", "fit": "cover", "label": "Accenture" },
+      { "src": "assets/accenture-istanbul.jpg", "fit": "cover", "focus": [0.6, 0.2], "caption": "Accenture Türkiye · İstanbul" },
+      { "src": "assets/accenture-hyderabad.jpg", "fit": "cover", "focus": [0.55, 0.45], "caption": "Accenture India · Hyderabad" },
+      { "src": "assets/roche-basel-evening.jpg", "fit": "cover", "focus": [0.74, 0.45], "caption": "Roche Tower · Basel" },
       { "src": "assets/ultracu.png", "label": "UltraCU", "sub": "Accenture · Roche" }
     ],
     "screen_images": [
