@@ -1,0 +1,84 @@
+# Copy this file to config.yaml and adjust.
+# Every context in every kubeconfig file becomes one cluster on the dashboard.
+
+# How often the health check runs.
+interval_minutes: 15
+
+# How long check history is kept (SQLite, in data/dashboard.db).
+history_days: 7
+
+# Timeout for each Kubernetes API request, per cluster.
+request_timeout_seconds: 10
+
+# Kubeconfig files or folders. Folders are scanned for every file inside.
+# If this list is empty or missing, the app uses its own kubeconfigs/ folder,
+# then $KUBECONFIG, then ~/.kube/config (whichever exist).
+kubeconfigs:
+  # - ./kubeconfigs
+  # - C:/Users/me/.kube/config
+
+# Kubeconfigs that log in through an exec plugin (e.g. `kubectl oidc-login`,
+# aws, gke-gcloud-auth-plugin) need that program on PATH. If it is installed
+# somewhere that is not on PATH, list its folder here.
+extra_path: []
+  # - C:/tools/kubectl
+
+# How long a login plugin may run (e.g. while you finish a browser login).
+auth_plugin_timeout_seconds: 120
+
+# Namespaces to hide completely (their pods and services are not checked).
+exclude_namespaces: []
+  # - kube-system
+
+# Optional friendlier names. The key is the cluster id shown in the URL
+# (or the context name); the value is the name to display.
+display_names: {}
+  # my-context: "Production VM 1"
+
+# A Pending pod is only flagged after it has been pending this long.
+pending_grace_minutes: 5
+
+# A node is flagged when its CPU or memory usage is above this percentage.
+usage_warning_percent: 90
+
+# An unhealthy service in these namespaces (the project's own) makes a VM Unhealthy. An unhealthy service anywhere
+# else (kube-system, monitoring...) only makes it Warning. Everything else that makes a VM Unhealthy (a node that is
+# down, too many evicted pods) does so in every namespace. Empty: every namespace counts.
+critical_namespaces:
+  - team-autocu
+
+# A VM with this many evicted pods or more is Unhealthy (fewer only show as an issue).
+evicted_unhealthy_count: 10
+
+# The VM page can delete pods, as OpenLens can: finished ones (evicted, succeeded or failed, for one service or the
+# whole VM), one chosen pod, or every pod of a namespace (running ones too). It is the only change the app makes on
+# a cluster; false keeps it read-only. Needs `create` on `pods/eviction` (as OpenLens).
+allow_deleting_evicted_pods: true
+
+# The advice shown under "What to do" (in a pod's side panel). Edit that file to add your own fixes (no restart needed).
+recommendations_file: recommendations.yaml
+
+# The namespace the VM page's service list starts on (your project's). A VM without it shows all namespaces.
+default_namespace: team-autocu
+
+# Versions shown at the top of each VM page: label -> the service whose version it is (matched by name).
+key_versions:
+  Software Version: automation-system-management
+  Language Pack Version: static-content-server
+
+# + Add VM > From Navify: the Navify API, the login used to sign in to it (through kubectl oidc-login),
+# which edge clusters are listed (name contains one of the filters), and how long to wait for a kubeconfig.
+navify_api_url: https://api.eu1-dev.anywhere.navify.com
+navify_oidc_issuer_url: https://api.eu1-dev.anywhere.navify.com/auth
+navify_oidc_client_id: edge-k8s-api
+navify_name_filters:
+  - ch-vm-
+  - tr-ist-
+navify_timeout_seconds: 600
+
+# Kubeconfigs in kubeconfigs/ are renewed from Navify (with the edge id written in them) before they expire: at
+# start-up, and while the app runs (checked every 5 minutes). Navify's kubeconfigs say when they expire; one that
+# does not counts as expiring kubeconfig_lifetime_hours after it was saved. Renewing starts
+# kubeconfig_renew_early_minutes before that; a new kubeconfig replaces the file only if it differs and lasts longer.
+kubeconfig_lifetime_hours: 16
+kubeconfig_renew_early_minutes: 0
