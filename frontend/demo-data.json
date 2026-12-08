@@ -1,21 +1,20 @@
 {
-  "_note": "Demo data, entirely made up. Loaded with ?demo=1; no backend requests are made.",
+  "_note": "Demo data, entirely made up. Loaded with ?demo=1; no backend requests are made. Dev rooms first (top row), Test rooms last (bottom row).",
   "settings": { "user": "", "brand": "Agent Office" },
-  "rooms": [],
+  "rooms": [
+    { "id": "dev", "name": "Dev · Code" },
+    { "id": "build", "name": "Dev · Review & Build" },
+    { "id": "qa", "name": "Test · Planning" },
+    { "id": "test-lab", "name": "Test · Lab" }
+  ],
   "agents": [
-    { "id": "ceo", "name": "CEO", "room": "ceo", "schedule": "When you talk", "description": "The only agent you talk to; hands work out to the others." },
-    { "id": "blog-writer", "name": "Blog Writer", "room": "writing", "schedule": "On request", "description": "Turns project notes into a blog draft. Never publishes.", "sample_task": "Write a draft" },
-    { "id": "editor", "name": "Editor", "room": "writing", "schedule": "On request", "description": "Reads the draft and lists fixes.", "sample_task": "Review the latest draft" },
-    { "id": "code-reviewer", "name": "Code Reviewer", "room": "code", "schedule": "On request", "description": "Reads recent changes and lists risks.", "sample_task": "Review recent changes" },
-    { "id": "test-writer", "name": "Test Writer", "room": "code", "schedule": "On request", "description": "Finds missing tests and drafts them.", "sample_task": "Missing tests" },
-    { "id": "designer", "name": "Designer", "room": "design", "schedule": "On request", "description": "Visual briefs and cover ideas.", "sample_task": "Cover ideas" },
-    { "id": "social-writer", "name": "Social Writer", "room": "social", "schedule": "On request", "description": "Turns the week's work into short posts.", "sample_task": "Post of the week" },
-    { "id": "researcher", "name": "Researcher", "room": "research", "schedule": "On request", "description": "Short research with a source for every claim.", "sample_task": "Quick research" },
-    { "id": "daily-wrap", "name": "Daily Wrap", "room": "daily-wrap", "schedule": "Evening, once", "description": "What got done, what is left, what is next.", "sample_task": "Today in 3 bullets" },
-    { "id": "developer", "name": "Developer", "room": "workshop", "schedule": "On request", "description": "Prototype and demo page plans.", "sample_task": "Prototype plan" },
-    { "id": "cleaner", "name": "Cleaner", "room": "maintenance", "schedule": "When the disk fills up", "description": "Finds big/old files and plans cleanup. Deletes nothing.", "sample_task": "Disk usage", "place": { "x": -1.2 } },
-    { "id": "guard", "name": "Guard", "room": "maintenance", "schedule": "On new downloads", "description": "Inspects downloads without opening them.", "sample_task": "Check downloads", "place": { "x": 3, "lz": 1.2, "stand": true } },
-    { "id": "mail", "name": "Mail Agent", "room": "mail", "schedule": "Only when 'mail' is mentioned", "description": "Reads and triages the inbox; replies are drafts only.", "sample_task": "Check the inbox", "trigger_word": "mail" },
-    { "id": "data", "name": "Data Agent", "room": "data", "schedule": "Every morning + on request", "description": "Sorts the link and source store.", "sample_task": "Morning analysis", "place": { "x": 1.2 } }
+    { "id": "ceo", "name": "CEO", "room": "ceo", "schedule": "When you talk", "description": "The only agent you talk to; hands work to the Dev and Test teams." },
+    { "id": "backend-dev", "name": "Backend Dev", "room": "dev", "schedule": "On request", "description": "API and service changes; fixes backend bugs.", "sample_task": "Refactor order service" },
+    { "id": "frontend-dev", "name": "Frontend Dev", "room": "dev", "schedule": "On request", "description": "UI changes; fixes frontend bugs.", "sample_task": "Fix lint warnings" },
+    { "id": "code-reviewer", "name": "Code Reviewer", "room": "build", "schedule": "On new changes", "description": "Reviews changes before they are built.", "sample_task": "Review open pull requests" },
+    { "id": "build-agent", "name": "Build Agent", "room": "build", "schedule": "On approved changes", "description": "Builds and deploys to the test environment, then tells the Test team.", "sample_task": "Dependency check" },
+    { "id": "test-lead", "name": "Test Lead", "room": "qa", "schedule": "When a build is ready", "description": "Plans test runs, assigns testers, reports results.", "sample_task": "Update test plan" },
+    { "id": "ui-tester", "name": "UI Tester", "room": "test-lab", "schedule": "When assigned", "description": "Runs UI test cases; reports bugs to the Dev team.", "sample_task": "UI smoke suite" },
+    { "id": "api-tester", "name": "API Tester", "room": "test-lab", "schedule": "When assigned", "description": "Runs API test cases; reports bugs to the Dev team.", "sample_task": "API contract check" }
   ]
 }

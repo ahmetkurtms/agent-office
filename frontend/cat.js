@@ -332,6 +332,7 @@ export function createCat({ pattern = 'tabby', tone = 0, kitten = false, accesso
 const ROOM_PATTERN = {
   'ceo':'tuxedo', 'design':'ginger', 'writing':'tabby', 'code':'siamese', 'workshop':'black',
   'mail':'gray-white', 'social':'gray-tabby', 'data':'black', 'research':'siamese', 'daily-wrap':'gray-white',
+  'dev':'siamese', 'build':'black', 'qa':'ginger', 'test-lab':'gray-tabby',
 };
 const AGENT_PATTERN = { 'guard':'tuxedo', 'cleaner':'ginger' };
 export function agentPattern(agentId, roomId) { return AGENT_PATTERN[agentId] || ROOM_PATTERN[roomId] || 'tabby'; }

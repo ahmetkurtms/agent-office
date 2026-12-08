@@ -116,7 +116,7 @@ button{font:inherit;color:inherit;cursor:pointer;border:none;background:none}
 <script type="module">
 /*
  * Agent Office frontend. Open with ?demo=1 to run without a backend.
- * Other URL flags: ?auto=0 (demo: no random runs), ?lite (lighter rendering), #task=... (demo: ask the CEO on load).
+ * Other URL flags: ?auto=0 (demo: nothing runs until you ask the CEO), ?lite (lighter rendering), #task=... (demo: ask the CEO on load).
  *
  * Backend contract (everything the page calls):
  *   GET  /api/agents          → { settings:{user, brand}, rooms:[{id, name}], agents:[Agent] }
@@ -162,6 +162,11 @@ const THEMES = {
   maintenance:{ rug1:'#5f8a3e', rug2:'#f2876b', name:'Maintenance', floor:'#e8efda', wall:'#a8c486', door:true },
   mail:{ rug1:'#c9566e', rug2:'#86cf9f', name:'Mail Room', floor:'#fbdde3', wall:'#ef8fa2' },
   data:{ rug1:'#4b5bb0', rug2:'#6cc3c8', name:'Data Room', floor:'#e1e5f6', wall:'#8a98d8' },
+  // Dev side (blues) and Test side (greens)
+  dev:{ rug1:'#3f7fb5', rug2:'#f2c14e', name:'Development', floor:'#dcebf6', wall:'#7fb3dd' },
+  build:{ rug1:'#4b5bb0', rug2:'#6cc3c8', name:'Review & Build', floor:'#e1e5f6', wall:'#8a98d8' },
+  qa:{ rug1:'#3f9a62', rug2:'#f5a463', name:'Test Planning', floor:'#ddf2e2', wall:'#86cf9f' },
+  'test-lab':{ rug1:'#2f8f97', rug2:'#f28c6f', name:'Test Lab', floor:'#d9f0f1', wall:'#6cc3c8' },
 };
 // pastel sets for unknown room ids: [rug1, rug2, floor, wall]
 const PALETTE = [['#c97a45', '#7fc8a9', '#fbe6d2', '#f0a878'], ['#4f8f8a', '#f2c14e', '#dff0ec', '#86c2b8'], ['#a0567a', '#f6c35c', '#f6e0ea', '#d996b6'],
@@ -548,6 +553,10 @@ const THEME_DECOR = {
     [-1.5, -.9, -.3].forEach((x, i) => box(g, .5, .32, .6, ['#cbbfae', '#b9ad9e', '#d8cdbd'][i], x - 1.6, .28, 2.6, .05));
     plant(g, -4.2, 2.7, .9);
   },
+  dev:g => plant(g, -4.2, 2.6),
+  build:g => rackRow(g, -4.35, [-2.4, -1.15]),
+  qa:g => { shelf(g, -3.3, -3.3, 2.4, ['#b9cfb0', '#e7d6a8', '#a9c1d6']); plant(g, 4.2, 2.6); },
+  'test-lab':g => plant(g, -4.2, 2.6),
 };
 ROOMS.forEach(o => THEME_DECOR[o.id]?.(o.group));
 
@@ -959,100 +968,147 @@ async function askCeo(text) {
 }
 
 /* ---------- demo engine (no backend requests, zero cost) ---------- */
+// The demo plays the dev ↔ test loop: change → review → build → "build ready" to Test → test run → "bug found" to Dev →
+// fix → review → build → retest passes → Test Lead reports to the CEO. A story (ctx) travels along with the hand-offs;
+// runs without one (idle runs) do a small solo job and hand nothing off.
+// ctx = { item, file, dev, tester, bug, bugId, build, fix, side?, signoff?, onEnd? }   fix: this pass is the bug fix / retest
+const DEMO_WORK = [
+  { item:'Password reset page', file:'src/pages/ResetPassword.tsx', dev:'frontend-dev', bug:'reset link opens a blank page in Safari' },
+  { item:'Order export endpoint', file:'src/api/orders/export.ts', dev:'backend-dev', bug:'export returns 500 for orders without a customer' },
+  { item:'Invoice list filters', file:'src/pages/Invoices.tsx', dev:'frontend-dev', bug:'date filter ignores the end date' },
+  { item:'Session timeout', file:'src/api/auth/session.ts', dev:'backend-dev', bug:'sessions expire one hour early (timezone offset)' },
+];
+const TESTER = { 'frontend-dev':'ui-tester', 'backend-dev':'api-tester' };
+const DEV_OF = { 'frontend-dev':'frontend-dev', 'backend-dev':'backend-dev', 'ui-tester':'frontend-dev', 'api-tester':'backend-dev' };
+let demoBuild = 46, demoBug = 230, demoWork = 0;
+const ver = n => '1.8.' + n;
+const bugFile = c => c.bugId.toLowerCase() + '.md';
+const devSteps = (c, file, suite) => [...(c?.fix ? [['Read', 'file_path=' + bugFile(c)]] : []),
+  ['Read', 'file_path=' + (c?.file || file)], ['Edit', 'file_path=' + (c?.file || file)], ['Bash', 'command=npm test -- ' + suite]];
+const testSteps = (c, out) => [['Read', 'file_path=test-plan.md'], ['Task', 'description=run test cases', 600], ['Task', 'description=regression set', 4200],
+  ['Write', 'file_path=' + (c && !c.fix && !c.side ? bugFile(c) : out)]];
+const testSummary = (c, solo) => !c ? solo : c.side ? 'Smoke suite on build ' + ver(c.build) + ': all passed.'
+  : c.fix ? c.bugId + ' verified fixed on build ' + ver(c.build) + ', regression 16/16 passed.' : '11 of 12 cases passed. 1 bug filed: ' + c.bugId + '.';
 const DEMO_STEPS = {
-  'daily-wrap':[['Read','file_path=notes/daily.md'],['Grep','pattern=^## today'],['Read','file_path=memory/daily-wrap.md']],
-  'designer':[['Read','file_path=brief/cover.md'],['Glob','pattern=images/*.png'],['Write','file_path=out/cover-ideas.md']],
-  'data':[['Read','file_path=store/links.jsonl'],['Read','file_path=store/sources.jsonl'],['Grep','pattern=tag:'],['Write','file_path=report/morning.md']],
-  'blog-writer':[['Read','file_path=notes/project.md'],['Read','file_path=drafts/previous-post.md'],['Write','file_path=drafts/new-post.md']],
-  'editor':[['Read','file_path=drafts/new-post.md'],['Grep','pattern=TODO'],['Write','file_path=fixes.md']],
-  'code-reviewer':[['Bash','command=git diff'],['Read','file_path=src/api/routes.ts'],['Task','description=security scan',600],['Task','description=type check',600],['Task','description=test coverage',600],['Grep','pattern=TODO',5200],['Write','file_path=review.md']],
-  'test-writer':[['Read','file_path=src/utils/format.ts'],['Glob','pattern=tests/**/*.test.ts'],['Write','file_path=tests/format.test.ts']],
-  'social-writer':[['Read','file_path=notes/weekly.md'],['Write','file_path=drafts/post.md']],
-  'researcher':[['WebSearch','query=claude code hooks'],['WebFetch','url=https://docs.claude.com'],['Write','file_path=notes/research.md']],
-  'developer':[['Bash','command=git status'],['Read','file_path=README.md'],['Write','file_path=plan.md']],
-  'cleaner':[['Bash','command=du -sh ~/Downloads'],['Glob','pattern=**/*.mov'],['Write','file_path=cleanup-plan.md']],
-  'guard':[['Glob','pattern=~/Downloads/*'],['Bash','command=spctl --assess'],['Write','file_path=guard-report.md']],
-  'mail':[['Read','file_path=inbox.json'],['Write','file_path=draft-replies.md']],
+  'backend-dev':c => devSteps(c, 'src/api/orders/service.ts', 'api'),
+  'frontend-dev':c => devSteps(c, 'src/components/Table.tsx', 'ui'),
+  'code-reviewer':c => [['Bash', 'command=git diff main'], ['Read', 'file_path=' + (c?.file || 'src/api/routes.ts')], ['Task', 'description=security scan', 600], ['Task', 'description=test coverage', 4200], ['Write', 'file_path=review.md']],
+  'build-agent':c => c ? [['Bash', 'command=npm ci'], ['Bash', 'command=npm run build'], ['Task', 'description=unit tests', 600], ['Task', 'description=deploy to test env', 4200], ['Write', 'file_path=build-report.md']]
+    : [['Read', 'file_path=package.json'], ['Bash', 'command=npm outdated'], ['Write', 'file_path=dependency-report.md']],
+  'test-lead':c => c?.signoff ? [['Read', 'file_path=results.md'], ['Write', 'file_path=test-report.md']]
+    : [['Read', 'file_path=build-report.md'], ['Glob', 'pattern=test-cases/**/*.md'], ['Write', 'file_path=test-plan.md']],
+  'ui-tester':c => testSteps(c, 'ui-results.md'),
+  'api-tester':c => testSteps(c, 'api-results.md'),
 };
 const DEMO_SUMMARY = {
-  'daily-wrap':'3 jobs finished: blog draft, code review, morning report. 1 open item for tomorrow.',
-  'designer':'3 cover ideas: color palette, title layout, icon suggestion.',
-  'data':'9 links sorted, 2 suggested as blog topics.',
-  'blog-writer':'New post draft ready: 3 sections plus a source list. Not published.',
-  'editor':'7 fixes listed: 2 unclear sentences, 1 missing source, 4 typos.',
-  'code-reviewer':'2 risks found: unvalidated input, missing error handling.',
-  'test-writer':'4 test cases drafted for format.ts.',
-  'social-writer':'Two variants drafted, not shared.',
-  'researcher':'Short note with 3 sources on hooks and run events.',
+  'backend-dev':c => !c ? 'Order service refactor done, tests pass.' : c.fix ? 'Fixed ' + c.bugId + ': ' + c.bug + '. Unit tests pass.' : c.item + ' done, unit tests pass.',
+  'frontend-dev':c => !c ? '6 lint warnings fixed.' : c.fix ? 'Fixed ' + c.bugId + ': ' + c.bug + '. Unit tests pass.' : c.item + ' done, unit tests pass.',
+  'code-reviewer':c => !c ? '2 open pull requests reviewed, 1 needs changes.' : c.fix ? 'Fix for ' + c.bugId + ' approved.' : 'Approved with 1 minor comment.',
+  'build-agent':c => !c ? 'Dependency check: 2 packages need updates.' : 'Build ' + ver(c.build) + ' green, deployed to the test environment.',
+  'test-lead':c => !c ? 'Test plan updated: 4 new cases.' : c.signoff ? 'Test report for build ' + ver(c.build) + ': all passed.'
+    : c.fix ? 'Retest plan for ' + c.bugId + ' ready.' : 'Test plan for ' + c.item + ': 12 cases, 2 testers.',
+  'ui-tester':c => testSummary(c, 'UI smoke suite: 18/18 passed.'),
+  'api-tester':c => testSummary(c, 'API contract check: 42/42 passed.'),
 };
-// agent → agent hand-offs after a run: [next agent, message]
+// hand-offs after a story run: [[next agent, message, ctx for the next run], ...]; a message to the CEO ends the story
 const DEMO_HANDOFF = {
-  'data':['blog-writer', '2 of today\'s links would make good blog posts, can you draft one?'],
-  'researcher':['blog-writer', 'Notes with 3 sources are ready, use them for the draft.'],
-  'blog-writer':['editor', 'Draft is ready in drafts/new-post.md, can you review it?'],
-  'code-reviewer':['test-writer', 'Found 2 risky spots in routes.ts, can you add tests for them?'],
-  'designer':['social-writer', 'Cover palette is ready, use it for this week\'s post.'],
+  'backend-dev':c => [['code-reviewer', (c.fix ? 'Fix for ' + c.bugId : c.item) + ' is ready for review.', c]],
+  'frontend-dev':c => [['code-reviewer', (c.fix ? 'Fix for ' + c.bugId : c.item) + ' is ready for review.', c]],
+  'code-reviewer':c => [['build-agent', 'Approved ' + (c.fix ? 'the fix for ' + c.bugId : c.item) + ', please build.', c]],
+  'build-agent':c => [['test-lead', c.fix ? 'Build ' + ver(c.build) + ' with the fix for ' + c.bugId + ' is on the test environment, please retest.'
+    : 'Build ' + ver(c.build) + ' is ready on the test environment (' + c.item + '), please test.', c]],
+  'test-lead':c => {
+    if (c.signoff) return [['ceo', 'Build ' + ver(c.build) + ' passed testing and ' + c.bugId + ' is closed. Ready to release when you decide.', c]];
+    if (c.fix) return [[c.tester, 'Please retest ' + c.bugId + ' on build ' + ver(c.build) + ' and run the regression set.', c]];
+    const other = c.tester === 'ui-tester' ? 'api-tester' : 'ui-tester';
+    return [[c.tester, 'Please test ' + c.item + ' on build ' + ver(c.build) + '.', c],
+      [other, 'Please run the ' + (other === 'ui-tester' ? 'UI' : 'API') + ' smoke suite on build ' + ver(c.build) + '.', { ...c, side:true }]];
+  },
+  'ui-tester':c => testerHandoff(c),
+  'api-tester':c => testerHandoff(c),
 };
+function testerHandoff(c) {
+  if (c.side) return [];
+  if (c.fix) return [['test-lead', c.bugId + ' retest passed on build ' + ver(c.build) + ', regression is green.', { ...c, signoff:true }]];
+  return [[c.dev, 'Bug found on build ' + ver(c.build) + ': ' + c.bugId + ', ' + c.bug + '. Repro steps are in ' + bugFile(c) + '.',
+    { ...c, fix:true, build:undefined }]];
+}
+// CEO routing in the demo: the first match gets the request, otherwise the Frontend Dev
+const ROUTES = [[/\b(retest|test|tests|testing|qa|regression|smoke)\b/i, 'test-lead'], [/\b(build|pipeline|deploy)\b/i, 'build-agent'],
+  [/\b(review|pull request|pr)\b/i, 'code-reviewer'], [/\b(api|backend|endpoint|server|database|service)\b/i, 'backend-dev']];
+const BUG_WORDS = /\b(bug|fix|broken|crash|crashes|error|fails?|failing|wrong)\b/i;
 const demo = (() => {
   const later = (ms, f) => setTimeout(f, ms);
   const emit = o => handleEvent({ time:new Date().toISOString(), ...o });
   const addTokens = (id, n) => emit({ type:'tokens', agent:id, total:tokensOf(id) + n });
-  const run = (id, label) => {
+  const val = (v, c) => typeof v === 'function' ? v(c) : v;
+  const run = (id, label, ctx = null) => {
     const a = findAgent(id); if (!a || a.state === 'working') return false;
+    if (id === 'build-agent' && ctx) ctx.build ??= ++demoBuild;
     const run_id = 'demo-' + Date.now() + '-' + id; const t0 = Date.now();
     emit({ type:'run_started', run_id, agent:id, label });
     let t = 900;
     later(500, () => addTokens(id, 20000 + Math.floor(Math.random() * 18000)));
-    (DEMO_STEPS[id] || [['Read', 'file_path=README.md']]).forEach(([tool, detail, gap]) => {
+    (val(DEMO_STEPS[id], ctx) || [['Read', 'file_path=README.md']]).forEach(([tool, detail, gap]) => {
       later(t, () => { emit({ type:'progress', run_id, agent:id, tool, detail }); addTokens(id, 20000 + Math.floor(Math.random() * 18000)); });
       t += gap ?? 1700 + Math.random() * 1500;
     });
     later(t + 600, () => {
-      emit({ type:'run_finished', run_id, agent:id, status:'ok', duration_s:(Date.now() - t0) / 1000, summary:DEMO_SUMMARY[id] || '' });
-      const [next, text] = DEMO_HANDOFF[id] || [];
-      const n = findAgent(next);
-      if (n && n.state === 'sleeping') later(1200, () => handleMessage({ from:id, to:next, text, onArrive:() => run(next, shorten(text, 60)) }, false, true));
+      emit({ type:'run_finished', run_id, agent:id, status:'ok', duration_s:(Date.now() - t0) / 1000, summary:val(DEMO_SUMMARY[id], ctx) || '' });
+      if (ctx) (val(DEMO_HANDOFF[id], ctx) || []).forEach(([next, text, c], i) => later(1200 + i * 500, () => deliver(id, next, text, c)));
     });
     return true;
   };
-  const ROUTES = [[/mail|inbox/i,'mail'],[/design|cover|visual|logo/i,'designer'],[/code|review|bug/i,'code-reviewer'],
-    [/test/i,'test-writer'],[/tweet|post|social|linkedin/i,'social-writer'],[/prototype|demo|site|tool/i,'developer'],[/disk|space|clean/i,'cleaner'],
-    [/security|download|port/i,'guard'],[/blog|article|draft/i,'blog-writer'],[/edit|proofread/i,'editor'],[/summary|wrap|today/i,'daily-wrap'],
-    [/link|morning|data/i,'data'],[/research|source|find/i,'researcher']];
-  // an agent with a trigger_word (e.g. mail) is only picked when the request contains that word
-  const triggerOk = (id, text) => { const k = findAgent(id)?.trigger_word; return !k || text.toLowerCase().includes(String(k).toLowerCase()); };
+  // a busy agent picks up its message as soon as it is free
+  const runWhenFree = (id, label, ctx) => {
+    const a = findAgent(id); if (!a) return;
+    if (a.state === 'working' || a.state === 'thinking') later(1500, () => runWhenFree(id, label, ctx));
+    else run(id, label, ctx);
+  };
+  const deliver = (from, to, text, ctx) => handleMessage({ from, to, text,
+    onArrive:() => to === 'ceo' ? ctx?.onEnd?.() : runWhenFree(to, shorten(text, 60), ctx) }, false, to !== 'ceo');
+  const nextWork = dev => { const list = DEMO_WORK.filter(w => !dev || w.dev === dev); return list[demoWork++ % list.length]; };
+  const newStory = (w, extra) => ({ ...w, tester:TESTER[w.dev], bugId:'BUG-' + ++demoBug, fix:false, ...extra });
+  // a request typed to the CEO: starts a story at the routed agent; test-side starts test the latest build
+  const storyFor = (id, text) => {
+    const dev = DEV_OF[id] || (/\b(api|backend|endpoint|server|database|service)\b/i.test(text) ? 'backend-dev' : 'frontend-dev');
+    const c = newStory(nextWork(dev), { item:shorten(text, 48) });
+    if (BUG_WORDS.test(text)) Object.assign(c, { fix:true, bug:shorten(text, 60) });
+    if (id === 'test-lead' || TESTER[dev] === id) c.build = demoBuild;
+    return c;
+  };
+  const autoStory = () => { const c = newStory(nextWork(), { onEnd:() => later(8000, autoStory) }); runWhenFree(c.dev, c.item, c); };
   return {
     ceo(text) {
       const run_id = 'demo-ceo-' + Date.now();
       emit({ type:'ceo_started', run_id });
       return new Promise(done => later(3000, () => {
-        const hits = [...new Set(ROUTES.filter(([re]) => re.test(text)).map(([, id]) => id))].filter(id => findAgent(id) && triggerOk(id, text)).slice(0, 2);
-        const picked = hits.length ? hits : ['researcher'].filter(id => findAgent(id));
-        const names = picked.map(id => findAgent(id)?.name).join(' and ');
+        const id = [ROUTES.find(([re]) => re.test(text))?.[1], 'frontend-dev'].find(x => x && findAgent(x));
+        if (!id) { emit({ type:'ceo_finished', run_id, status:'ok', duration_s:3, reply:'There is no agent for this in the demo.', assigned:[] }); done(); return; }
         emit({ type:'ceo_finished', run_id, status:'ok', duration_s:3,
-          reply:names + (picked.length > 1 ? ' are' : ' is') + ' on it. I\'ll pass the results back to you.',
-          assigned:picked.map(id => ({ agent:id, prompt:shorten(text, 120) })) });
-        picked.forEach((id, i) => later(2200 + i * 450, () => run(id, shorten(text, 60))));
+          reply:findAgent(id).name + ' is on it. Bugs go back to Dev; the Test Lead reports to me when the build passes.',
+          assigned:[{ agent:id, prompt:shorten(text, 120) }] });
+        const ctx = storyFor(id, text);
+        later(2200, () => runWhenFree(id, shorten(text, 60), ctx));
         done();
       }));
     },
     start() {
       const before = (min, o) => handleEvent({ time:new Date(Date.now() - min * 60000).toISOString(), ...o });
-      before(185, { type:'run_started', run_id:'d-1', agent:'data', label:'Morning analysis' });
-      before(183, { type:'run_finished', run_id:'d-1', agent:'data', status:'ok', duration_s:96, summary:'9 links sorted; 2 could be blog topics.' });
-      before(42, { type:'run_started', run_id:'d-2', agent:'social-writer', label:'Post of the week' });
-      before(41, { type:'run_finished', run_id:'d-2', agent:'social-writer', status:'ok', duration_s:51, summary:'Two variants drafted, not shared.' });
-      [['data', 128000], ['social-writer', 67000], ['blog-writer', 412000]].forEach(([id, n]) => emit({ type:'tokens', agent:id, total:n }));
+      before(185, { type:'run_started', run_id:'d-1', agent:'build-agent', label:'Nightly build' });
+      before(183, { type:'run_finished', run_id:'d-1', agent:'build-agent', status:'ok', duration_s:212, summary:'Build ' + ver(demoBuild) + ' green, deployed to the test environment.' });
+      before(42, { type:'run_started', run_id:'d-2', agent:'test-lead', label:'Overnight regression report' });
+      before(41, { type:'run_finished', run_id:'d-2', agent:'test-lead', status:'ok', duration_s:64, summary:'Regression on ' + ver(demoBuild) + ': 214/216 passed, 2 flaky.' });
+      [['build-agent', 96000], ['test-lead', 54000], ['ui-tester', 188000], ['api-tester', 121000]].forEach(([id, n]) => emit({ type:'tokens', agent:id, total:n }));
       if (!AUTO) return;
-      later(300, () => run('designer', 'Cover ideas'));
-      later(1200, () => run('code-reviewer', 'Review recent changes'));
-      later(2400, () => run('data', 'Morning analysis'));
+      later(600, autoStory);
+      // idle agents do a small solo job now and then (never more than 3 agents busy)
       setInterval(() => {
-        const asleep = AGENTS.filter(a => a.state === 'sleeping' && a.id !== 'ceo' && !a.trigger_word);
-        if (workingAgents().length >= 4 || !asleep.length) return;
+        const asleep = AGENTS.filter(a => a.state === 'sleeping' && a.id !== 'ceo');
+        if (workingAgents().length >= 3 || !asleep.length) return;
         const a = asleep[Math.floor(Math.random() * asleep.length)];
         run(a.id, a.sample_task || 'task');
-      }, 9000);
+      }, 12000);
     },
   };
 })();
