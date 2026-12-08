@@ -44,6 +44,15 @@ body.embedded .brand{display:none}
 .btn{padding:7px 12px;font-size:13px;font-weight:500;border-radius:999px;background:rgba(255,255,255,.7);border:1px solid rgba(59,52,44,.08);transition:background .15s}
 .btn:hover{background:#fff}
 
+/* office switch (Dev office / Test office) */
+.seg{display:flex;gap:2px;padding:3px;margin-left:16px;border-radius:999px;background:rgba(255,255,255,.7);border:1px solid rgba(59,52,44,.08)}
+.seg button{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;padding:6px 13px;border-radius:999px;color:#6d6357;transition:background .15s,color .15s}
+.seg button:hover{background:#fff}
+.seg button[aria-pressed="true"]{background:var(--ink);color:#fff7f2}
+.seg .n{min-width:17px;height:17px;padding:0 5px;border-radius:9px;background:var(--coral);color:#fff;font-size:10.5px;font-weight:700;display:grid;place-items:center}
+#scene,#labels{transition:opacity .16s ease}
+.switching #scene,.switching #labels{opacity:0}
+
 /* message feed */
 .feed-box{position:fixed;top:76px;right:16px;bottom:22px;width:var(--side);padding:16px 16px 8px;display:flex;flex-direction:column;z-index:3}
 .feed-box h2{font-family:"Space Grotesk",sans-serif;font-size:16px;font-weight:600;margin-bottom:8px}
@@ -84,6 +93,11 @@ body.embedded .brand{display:none}
 .label3d.sleeping{background:rgba(255,251,246,.78)}
 .label3d.sub{background:rgba(255,251,246,.72);border-style:dashed}
 .label3d.sub .name{font-size:11px;color:#8a7f72}
+.label3d .trig{display:flex;align-items:center;gap:5px;font-size:10.5px;font-weight:500;color:#6d6357;line-height:1.25;margin-top:4px}
+.label3d .trig i{font-style:normal;font-size:9px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:1px 5px;border-radius:5px;background:#efe7da;color:#6d6357}
+.label3d .trig i.schedule{background:#e8e2f7;color:#5b4b9a}
+.label3d .trig i.ceo,.label3d .trig i.you{background:rgba(255,122,89,.15);color:#c4512f}
+.label3d .trig i.event{background:#dcefe9;color:#2f7466}
 .label3d .stem{position:absolute;left:50%;top:100%;width:1px;background:rgba(59,52,44,.35);height:0}
 .room-name{position:absolute;left:0;top:0;pointer-events:none;font-family:'Space Grotesk',sans-serif;font-size:12px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:#4a4137;white-space:nowrap;will-change:transform;text-shadow:0 1px 0 rgba(255,255,255,.7)}
 .room-name small{display:block;font-family:Inter,sans-serif;font-size:11px;font-weight:500;letter-spacing:0;text-transform:none;color:#8a7f72;margin-top:1px}
@@ -98,7 +112,7 @@ body.embedded .brand{display:none}
 <div id="labels"></div>
 
 <header class="topbar">
-  <div class="brand"><div class="logo"><i></i></div><b id="brand">Agent Office</b></div>
+  <div class="brand"><div class="logo"><i></i></div><b id="brand">Agent Office</b><nav class="seg" id="officeSwitch" aria-label="Office" hidden></nav></div>
   <div class="pill conn" id="conn" hidden></div>
   <div class="pill"><span class="dot" id="activeDot"></span><b id="active">0</b> working</div>
   <div class="pill"><b id="tokens">0</b> tokens today</div>
@@ -120,13 +134,21 @@ body.embedded .brand{display:none}
 <script type="module">
 /*
  * Agent Office frontend. Open with ?demo=1 to run without a backend.
- * Other URL flags: ?auto=0 (demo: nothing runs until you ask the CEO), ?lite (lighter rendering), #task=... (demo: ask the CEO on load).
+ * Other URL flags: ?auto=0 (demo: nothing runs until you ask the CEO), ?lite (lighter rendering), #task=... (demo: ask the CEO on load),
+ * ?office=<id> (which office to show first; otherwise the last one shown, then the first).
  *
  * Backend contract (everything the page calls):
- *   GET  /api/agents          → { settings:{user, brand, wall_images?, screen_images?}, rooms:[{id, name}], agents:[Agent] }
+ *   GET  /api/agents          → { settings:{user, brand, offices?, wall_images?, screen_images?}, rooms:[Room], agents:[Agent] }
+ *        offices = [{id, name}]: names and order for the office switch (e.g. Dev office / Test office)
  *        wall_images / screen_images = ["assets/x.png" | {src, fit?:'contain'|'cover', label?}]
  *        pictures for the wall frames and for sleeping agents' desk screens; label = text shown while the file is missing
- *        Agent = { id, name, room, schedule?, status?:'working'|'sleeping', last_summary?, place?:{x, lz?, stand?} }
+ *        Room = { id, name?, office?, theme? }   office: which office the room is in; theme: look and furniture
+ *          (e.g. retina, azure-devops, codebase, dashboard, new-feature, code-coverage; default = the room id).
+ *          Rooms with an office are shown one office at a time, with a switch in the top bar; the CEO room is in every office.
+ *          With no offices at all there is one office and no switch.
+ *        Agent = { id, name, room, trigger?:'ceo'|'schedule'|'event', schedule?, description?, status?:'working'|'sleeping',
+ *                  last_summary?, place?:{x, lz?, stand?} }
+ *          trigger: what starts the agent (the CEO, a schedule, or an event such as a failed pipeline); schedule: when, in words
  *   GET  /api/tokens          → { agents:{ <agentId>: <tokens used today> } }
  *   POST /api/ceo  {text}     → 200 when accepted (the result arrives as events)
  *   GET  /api/events?last=30  → Server-Sent Events, the event name is the type:
@@ -175,6 +197,13 @@ const THEMES = {
   build:{ rug1:'#4b5bb0', rug2:'#6cc3c8', name:'Review & Build', floor:'#e1e5f6', wall:'#8a98d8' },
   qa:{ rug1:'#3f9a62', rug2:'#f5a463', name:'Test Planning', floor:'#ddf2e2', wall:'#86cf9f' },
   'test-lab':{ rug1:'#2f8f97', rug2:'#f28c6f', name:'Test Lab', floor:'#d9f0f1', wall:'#6cc3c8' },
+  // workflow areas (docs/WORKFLOW.md): the same area looks the same in the Dev and the Test office
+  retina:{ rug1:'#c9566e', rug2:'#86cf9f', name:'Retina', floor:'#fbdde3', wall:'#ef8fa2' },
+  'azure-devops':{ rug1:'#3f7fb5', rug2:'#f2c14e', name:'Azure DevOps', floor:'#dcebf6', wall:'#7fb3dd' },
+  codebase:{ rug1:'#4b5bb0', rug2:'#6cc3c8', name:'Codebase', floor:'#e1e5f6', wall:'#8a98d8' },
+  dashboard:{ rug1:'#5f8a3e', rug2:'#f2876b', name:'Dashboard', floor:'#e8efda', wall:'#a8c486' },
+  'new-feature':{ rug1:'#e07a3a', rug2:'#7fc8a9', name:'New Feature', floor:'#fde4cc', wall:'#f5a463' },
+  'code-coverage':{ rug1:'#2f8f97', rug2:'#f28c6f', name:'Code Coverage', floor:'#d9f0f1', wall:'#6cc3c8' },
 };
 // pastel sets for unknown room ids: [rug1, rug2, floor, wall]
 const PALETTE = [['#c97a45', '#7fc8a9', '#fbe6d2', '#f0a878'], ['#4f8f8a', '#f2c14e', '#dff0ec', '#86c2b8'], ['#a0567a', '#f6c35c', '#f6e0ea', '#d996b6'],
@@ -227,8 +256,12 @@ function deskPosition(a, list) {
 }
 let ROOMS = [];
 let AGENTS = [];
+let OFFICES = [];      // [{id, name}]; empty = one office, no switch
+let OFFICE = null;     // the office on screen
 const findRoom = id => ROOMS.find(o => o.id === id);
 const findAgent = id => AGENTS.find(a => a.id === id);
+const roomShown = o => !OFFICE || !o?.office || o.office === OFFICE;
+const agentShown = a => !!a && roomShown(findRoom(a.room));
 const agentColor = id => { if (id === 'you') return '#3b342c'; const a = findAgent(id), o = a && findRoom(a.room); return a?.color || o?.wall || o?.rug1 || '#a3978a'; };
 
 /* ---------- data layer: real API or demo ---------- */
@@ -364,11 +397,24 @@ const placed = apiAgents.filter(a => a && typeof a.id === 'string').map(a => ({ 
 ROOMS = [...new Set(['ceo', ...apiRooms.map(o => o?.id), ...placed.map(a => a.room)])]
   .filter(id => validRoomId(id) && (id === 'ceo' || placed.some(a => a.room === id)))
   .map(id => {
-    const o = { id, ...roomTheme(id) }, c = apiRooms.find(x => x?.id === id);
+    const c = apiRooms.find(x => x?.id === id), key = id !== 'ceo' && validRoomId(c?.theme) && c.theme !== 'ceo' ? c.theme : id;
+    const o = { id, key, ...roomTheme(key), office:id !== 'ceo' && validRoomId(c?.office) ? c.office : null };
     if (typeof c?.name === 'string') o.name = c.name.slice(0, 40);
     sizeRoom(o, placed); return o;
   });
-layoutRooms(ROOMS);
+// offices: order of settings.offices, then of the rooms; a room without an office joins the first one.
+// Every office is laid out around the same CEO room, so the offices share one base and the switch only hides rooms.
+{
+  const cfg = Array.isArray(apiSettings.offices) ? apiSettings.offices : [];
+  const ids = [...new Set([...cfg.map(x => x?.id), ...ROOMS.map(o => o.office)])].filter(id => validRoomId(id) && ROOMS.some(o => o.office === id));
+  OFFICES = ids.map(id => {
+    const name = cfg.find(x => x?.id === id)?.name;
+    return { id, name:typeof name === 'string' ? name.slice(0, 30) : nameFromId(id) + ' office' };
+  });
+  if (OFFICES.length) ROOMS.forEach(o => { if (o.id !== 'ceo' && !o.office) o.office = OFFICES[0].id; });
+  if (OFFICES.length) OFFICES.forEach(f => layoutRooms(ROOMS.filter(o => o.id === 'ceo' || o.office === f.id)));
+  else layoutRooms(ROOMS);
+}
 AGENTS = placed.map(a => ({ ...a, ...deskPosition(a, placed) }));
 const USER = String(apiSettings.user || '').slice(0, 40);
 const BRAND = String(apiSettings.brand || 'Agent Office').slice(0, 40);
@@ -403,8 +449,8 @@ const pickable = [];
 const isAwake = a => a.state && a.state !== 'sleeping' && a.state !== 'done';
 function roomSubtitle(room) {
   if (room.id === 'ceo') return 'You only talk to the CEO';
-  const n = AGENTS.filter(a => a.room === room.id).length;
-  return n + (n === 1 ? ' agent' : ' agents') + ' · ' + (AGENTS.find(a => a.room === room.id)?.schedule || 'on request');
+  const n = AGENTS.filter(a => a.room === room.id).length, office = OFFICES.find(f => f.id === room.office);
+  return (office ? office.name + ' · ' : '') + n + (n === 1 ? ' agent' : ' agents');
 }
 function drawFloorText(room) {
   const { ctx, t } = room.floorTex;
@@ -565,29 +611,89 @@ const THEME_DECOR = {
   build:g => rackRow(g, -4.35, [-2.4, -1.15]),
   qa:g => { shelf(g, -3.3, -3.3, 2.4, ['#b9cfb0', '#e7d6a8', '#a9c1d6']); plant(g, 4.2, 2.6); },
   'test-lab':g => plant(g, -4.2, 2.6),
+  // workflow areas
+  retina:g => { shelf(g, -3.3, -3.3, 2.4, ['#ef8fa2', '#e7d6a8', '#a9c1d6', '#b9cfb0']); plant(g, 4.2, 2.6); },
+  'azure-devops':g => rackRow(g, -4.35, [-2.4, -1.15]),
+  codebase:g => shelf(g, 3.3, -3.3, 2.0, ['#a9c1d6', '#cdb8dc', '#b9cfb0', '#8a98d8']),
+  dashboard:(g, room) => { rackRow(g, -4.35, [-2.4, -1.15]); vmBoard(g, room); },
+  'new-feature':g => plant(g, -4.2, 2.6),
+  'code-coverage':g => {
+    const globe = new THREE.Mesh(new THREE.IcosahedronGeometry(.42, 1), mat('#9fd0c8', { flatShading:true }));
+    globe.position.set(3.4, 1.35, -2.2); globe.castShadow = true; g.add(globe);
+    box(g, .9, .82, .9, '#e9e1d4', 3.4, .51, -2.2, .1);
+    shelf(g, -3.3, -3.3, 2.4, ['#b9cfb0', '#e7d6a8', '#6cc3c8']);
+  },
 };
-ROOMS.forEach(o => THEME_DECOR[o.id]?.(o.group));
 
-/* ---------- mood board (design studio): procedural cards, no files ---------- */
-(() => {
-  const room = findRoom('design'); if (!room) return;
+/* VM health board (dashboard rooms): a made-up Grafana-style panel that drifts slowly; only a picture, no data */
+const vmBoards = [];
+function vmBoard(g, room) {
+  const s = canvasTexture(640, 360), w = 2.6, h = w * 360 / 640, x = 3.6, z = .9;
+  box(g, .1, 1.9, .1, '#8d8276', x - 1.2, .95, z - .06, .03); box(g, .1, 1.9, .1, '#8d8276', x + 1.2, .95, z - .06, .03);
+  box(g, w + .16, h + .16, .08, '#4a443d', x, 2.0, z - .06, .03);
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map:s.t, toneMapped:false }));
+  m.position.set(x, 2.0, z - .01); g.add(m);
+  let seed = 0; for (const ch of room.id) seed = (seed * 31 + ch.charCodeAt(0)) % 997;
+  const office = OFFICES.find(f => f.id === room.office);
+  const b = { ...s, room, seed, title:(office ? office.name + ' · ' : '') + 'VM health' };
+  vmBoards.push(b); drawVmBoard(b, 0);
+}
+function drawVmBoard(b, t) {
+  const { ctx } = b, k = b.seed;
+  ctx.fillStyle = '#1d1c22'; ctx.fillRect(0, 0, 640, 360);
+  ctx.fillStyle = '#d9d4cc'; ctx.font = '600 22px Inter'; ctx.fillText(b.title, 24, 38);
+  ctx.fillStyle = '#7fd08f'; ctx.beginPath(); ctx.arc(612, 31, 7, 0, Math.PI * 2); ctx.fill();
+  const wave = (i, f) => .5 + .32 * Math.sin(t * f + i * .45 + k) + .12 * Math.sin(t * f * 2.3 + i * 1.1 + k * 2);
+  [['CPU', 30 + 20 * wave(0, .3)], ['Memory', 52 + 14 * wave(3, .2)], ['Disk', 68 + 8 * wave(7, .05)]].forEach(([name, v], i) => {
+    const x = 24 + i * 204;
+    ctx.fillStyle = '#26252d'; roundRect(ctx, x, 58, 188, 92, 10); ctx.fill();
+    ctx.fillStyle = '#9b958c'; ctx.font = '500 16px Inter'; ctx.fillText(name, x + 14, 84);
+    ctx.fillStyle = v > 85 ? '#ff8a66' : v > 70 ? '#f2c14e' : '#7fd08f'; ctx.font = '700 40px "Space Grotesk"'; ctx.fillText(Math.round(v) + '%', x + 14, 134);
+  });
+  ctx.fillStyle = '#26252d'; roundRect(ctx, 24, 166, 592, 170, 10); ctx.fill();
+  [['#6cb4ff', .3, 0], ['#f2c14e', .2, 3]].forEach(([color, f, off]) => {
+    ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.beginPath();
+    for (let i = 0; i <= 40; i++) { const px = 40 + i * 14, py = 318 - wave(i + off - t * 2, f) * 130; i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }
+    ctx.stroke();
+  });
+  b.t.needsUpdate = true;
+}
+ROOMS.forEach(o => THEME_DECOR[o.key]?.(o.group, o));
+
+/* ---------- wall cards: mood board (design studio) and feature-file pages (new feature rooms); procedural, no files ---------- */
+function wallCards(room, docs) {
   const g = room.group;
-  const spots = [-4.1, -3.15, -2.2, 2.2, 3.15, 4.1];
+  const desks = AGENTS.filter(a => a.room === room.id && a.lz == null).map(a => a.x);   // keep clear of the desk screens
+  const spots = [-4.1, -3.15, -2.2, 2.2, 3.15, 4.1].filter(x => desks.every(d => Math.abs(x - d) > 1.4));
   const palettes = [['#ff7a59', '#fff1e3', '#3b342c'], ['#7fc8a9', '#f6efe2', '#2f8f97'], ['#f2c14e', '#fff8e8', '#c95c45'],
     ['#b49be6', '#f7f2ff', '#4b5bb0'], ['#6cc3c8', '#eefafa', '#e07a3a'], ['#ef8fa2', '#fff2f4', '#3f7fb5']];
   spots.forEach((x, i) => {
     const d = canvasTexture(270, 520), [a, bg, b] = palettes[i];
-    d.ctx.fillStyle = bg; d.ctx.fillRect(0, 0, 270, 520);
-    d.ctx.fillStyle = a; d.ctx.beginPath(); d.ctx.arc(135, 190 + (i % 2) * 40, 80 + (i % 3) * 14, 0, Math.PI * 2); d.ctx.fill();
-    d.ctx.fillStyle = b; d.ctx.fillRect(28, 380, 150 + (i % 3) * 30, 18); d.ctx.fillRect(28, 412, 110, 12);
-    d.ctx.globalAlpha = .5; d.ctx.fillRect(28, 438, 170, 10); d.ctx.globalAlpha = 1;
+    if (docs) {   // a page of a feature file: heading, requirement lines, a checklist
+      d.ctx.fillStyle = '#fffdf8'; d.ctx.fillRect(0, 0, 270, 520);
+      d.ctx.fillStyle = '#5b86c9'; d.ctx.fillRect(0, 0, 270, 14);
+      d.ctx.fillStyle = '#3b342c'; d.ctx.fillRect(26, 44, 150 + (i % 3) * 20, 16);
+      d.ctx.fillStyle = '#c9bfb1';
+      for (let r = 0; r < 9; r++) d.ctx.fillRect(26, 84 + r * 22, 200 - ((r * 37 + i * 11) % 70), 8);
+      for (let r = 0; r < 5; r++) {
+        d.ctx.strokeStyle = '#8a7f72'; d.ctx.lineWidth = 2; d.ctx.strokeRect(26, 302 + r * 34, 14, 14);
+        if ((r + i) % 3) { d.ctx.fillStyle = '#5aa06e'; d.ctx.fillRect(29, 305 + r * 34, 8, 8); }
+        d.ctx.fillStyle = '#c9bfb1'; d.ctx.fillRect(52, 306 + r * 34, 150 - ((r * 29 + i * 7) % 60), 8);
+      }
+    } else {
+      d.ctx.fillStyle = bg; d.ctx.fillRect(0, 0, 270, 520);
+      d.ctx.fillStyle = a; d.ctx.beginPath(); d.ctx.arc(135, 190 + (i % 2) * 40, 80 + (i % 3) * 14, 0, Math.PI * 2); d.ctx.fill();
+      d.ctx.fillStyle = b; d.ctx.fillRect(28, 380, 150 + (i % 3) * 30, 18); d.ctx.fillRect(28, 412, 110, 12);
+      d.ctx.globalAlpha = .5; d.ctx.fillRect(28, 438, 170, 10); d.ctx.globalAlpha = 1;
+    }
     d.t.needsUpdate = true;
     const w = .78, h = w * 520 / 270, z = -room.d0 / 2 + .3;
     box(g, w + .08, h + .08, .05, '#4a443d', x, 1.45, z, .02);
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map:d.t, toneMapped:false }));
     m.position.set(x, 1.45, z + .03); g.add(m);
   });
-})();
+}
+ROOMS.forEach(o => { if (o.key === 'design' || o.key === 'new-feature') wallCards(o, o.key === 'new-feature'); });
 
 // in widened rooms furniture leans to the edges: anything but walls/floor moves out by the extra size
 ROOMS.forEach(o => {
@@ -718,7 +824,7 @@ function buildAgent(a) {
   a.lamp.position.set(0, 1.1, 1.055); a.lamp.rotation.x = .22; g.add(a.lamp);
   // the agent is a cat (pattern per room, slight tone shift between roommates)
   const tone = AGENTS.filter(x => x.room === a.room).indexOf(a) * .5 - .25;
-  a.cat = createCat({ pattern:agentPattern(a.id, a.room), tone, accessory:agentAccessory(a.id, a.room) });
+  a.cat = createCat({ pattern:agentPattern(a.id, room.key), tone, accessory:agentAccessory(a.id, room.key) });
   a.cat.group.position.set(0, .56, 0); g.add(a.cat.group);
   deskLamp(g, .82, .52);
   if (a.id === 'guard') { // lantern on the guard's desk
@@ -748,6 +854,48 @@ function updateTop() {
   $('tokens').textContent = kShort(totalTokens());
   Object.assign(boardData, { runs:runsToday, working:n, asleep:AGENTS.length - n, tokens:totalTokens() });
   drawBoard();
+  // working count per office on the switch, so work in the office not on screen is still visible
+  $('officeSwitch').querySelectorAll('button').forEach(b => {
+    const k = AGENTS.filter(a => isAwake(a) && findRoom(a.room)?.office === b.dataset.office).length;
+    const badge = b.querySelector('.n'); badge.textContent = k; badge.hidden = !k;
+    b.title = k ? k + ' working' : '';
+  });
+}
+
+/* ---------- office switch: every office shares the base and the CEO room; switching hides the other office's rooms ---------- */
+const OFFICE_KEY = 'agent-office.office';
+function setOffice(id) {
+  if (!OFFICES.length) return;
+  OFFICE = OFFICES.some(f => f.id === id) ? id : OFFICES[0].id;
+  ROOMS.forEach(o => { o.group.visible = roomShown(o); });
+  AGENTS.forEach(a => { a.group.visible = agentShown(a); if (a.group.visible) refreshScreen(a); });
+  subAgents.forEach(x => { x.group.visible = agentShown(findAgent(x.parent)); });
+  hovered = null; highlightRoom(null);
+  $('officeSwitch').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.office === OFFICE)));
+  try { localStorage.setItem(OFFICE_KEY, OFFICE); } catch { /* storage blocked: the choice is not remembered */ }
+  const url = new URL(location.href); url.searchParams.set('office', OFFICE); history.replaceState(null, '', url);
+  updateTop();
+}
+let switchTimer = null;
+function switchOffice(id) {   // short fade so the rooms do not pop
+  if (id === OFFICE || switchTimer) return;
+  document.body.classList.add('switching');
+  switchTimer = setTimeout(() => { setOffice(id); document.body.classList.remove('switching'); switchTimer = null; }, 170);
+}
+function buildOfficeSwitch() {
+  const nav = $('officeSwitch');
+  nav.hidden = OFFICES.length < 2;
+  OFFICES.forEach(f => {
+    const b = el('button'); b.type = 'button'; b.dataset.office = f.id;
+    const badge = el('span', 'n'); badge.hidden = true;
+    b.append(el('span', null, f.name), badge);
+    b.onclick = () => switchOffice(f.id);
+    nav.append(b);
+  });
+}
+function firstOffice() {
+  let saved = null; try { saved = localStorage.getItem(OFFICE_KEY); } catch { /* no storage */ }
+  return [PARAMS.get('office'), saved].find(id => OFFICES.some(f => f.id === id)) || OFFICES[0]?.id;
 }
 let tokenTimer = null;
 function tokensChanged() {   // batch token updates (they can arrive many times a second)
@@ -813,10 +961,14 @@ function describeTool(tool, detail) {
 /* ---------- envelope: a message flying from one agent to another ---------- */
 const envelopes = [];
 const envelopeGeo = rounded(.5, .1, .34, .03);
+// an agent in the office that is not on screen sends and receives through a "door" at the back-left corner of the base
+const officeDoor = () => new THREE.Vector3(BB.x0 - 1.5, 2.4, BB.z0 - 1);
 function sendEnvelope(from, to, onArrive = () => {}) {
   if (!from || !to || from === to) { onArrive(); return; }
-  const start = new THREE.Vector3(from.group.position.x, 2.4, from.group.position.z + .4);
-  const end = new THREE.Vector3(to.group.position.x, 2.3, to.group.position.z + .2);
+  const fs = agentShown(from), ts = agentShown(to);
+  if (!fs && !ts) { onArrive(); return; }
+  const start = fs ? new THREE.Vector3(from.group.position.x, 2.4, from.group.position.z + .4) : officeDoor();
+  const end = ts ? new THREE.Vector3(to.group.position.x, 2.3, to.group.position.z + .2) : officeDoor();
   const mid = start.clone().lerp(end, .5); mid.y = 7 + start.distanceTo(end) * .12;
   const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
   const trail = new THREE.Line(new THREE.BufferGeometry().setFromPoints(curve.getPoints(80)), new THREE.LineBasicMaterial({ color:'#ff7a59', transparent:true, opacity:.85 }));
@@ -931,7 +1083,7 @@ function addSubAgent(a, detail) {
   const i = own.length;
   const g = new THREE.Group();
   g.position.copy(a.group.position).add(new THREE.Vector3(-1.1 + i * 1.1, 0, 2.05));
-  g.scale.setScalar(SUB_SCALE);
+  g.scale.setScalar(SUB_SCALE); g.visible = agentShown(a);
   const cat = createCat({ pattern:a.cat.pattern, kitten:true });
   cat.setState('working'); g.add(cat.group);
   scene.add(g);
@@ -986,147 +1138,197 @@ async function askCeo(text) {
 }
 
 /* ---------- demo engine (no backend requests, zero cost) ---------- */
-// The demo plays the dev ↔ test loop: change → review → build → "build ready" to Test → test run → "bug found" to Dev →
-// fix → review → build → retest passes → Test Lead reports to the CEO. A story (ctx) travels along with the hand-offs;
-// runs without one (idle runs) do a small solo job and hand nothing off.
-// ctx = { item, file, dev, tester, bug, bugId, build, fix, side?, signoff?, onEnd? }   fix: this pass is the bug fix / retest
-const DEMO_WORK = [
-  { item:'Password reset page', file:'src/pages/ResetPassword.tsx', dev:'frontend-dev', bug:'reset link opens a blank page in Safari' },
-  { item:'Order export endpoint', file:'src/api/orders/export.ts', dev:'backend-dev', bug:'export returns 500 for orders without a customer' },
-  { item:'Invoice list filters', file:'src/pages/Invoices.tsx', dev:'frontend-dev', bug:'date filter ignores the end date' },
-  { item:'Session timeout', file:'src/api/auth/session.ts', dev:'backend-dev', bug:'sessions expire one hour early (timezone offset)' },
+// The demo plays made-up stories along the workflow in docs/WORKFLOW.md. A story is one or more chains of stages; a stage is one
+// run at one agent. When a stage finishes, its message (say) goes to the agent of the next stage, which then runs; the last
+// stage's message goes to the CEO (no say = nothing to report). Stages whose agent is not in the agent list are skipped.
+//   stage = { agent, label, steps:[[tool, detail, gap?]], summary, say? }
+const DEMO_BUGS = [
+  { title:'result export skips the last page', file:'src/export/ResultExporter.java', grep:'exportPage', fix:'off-by-one in the page loop' },
+  { title:'session ends after 5 idle minutes', file:'src/auth/SessionConfig.java', grep:'sessionTimeout', fix:'the timeout is read as seconds, not minutes' },
+  { title:'report dates shown in UTC', file:'src/report/DateFormat.java', grep:'formatDate', fix:'use the site time zone' },
+  { title:'sample list shows duplicate rows', file:'src/samples/SampleQuery.java', grep:'findSamples', fix:'missing DISTINCT on the join' },
 ];
-const TESTER = { 'frontend-dev':'ui-tester', 'backend-dev':'api-tester' };
-const DEV_OF = { 'frontend-dev':'frontend-dev', 'backend-dev':'backend-dev', 'ui-tester':'frontend-dev', 'api-tester':'backend-dev' };
-let demoBuild = 46, demoBug = 230, demoWork = 0;
-const ver = n => '1.8.' + n;
-const bugFile = c => c.bugId.toLowerCase() + '.md';
-const devSteps = (c, file, suite) => [...(c?.fix ? [['Read', 'file_path=' + bugFile(c)]] : []),
-  ['Read', 'file_path=' + (c?.file || file)], ['Edit', 'file_path=' + (c?.file || file)], ['Bash', 'command=npm test -- ' + suite]];
-const testSteps = (c, out) => [['Read', 'file_path=test-plan.md'], ['Task', 'description=run test cases', 600], ['Task', 'description=regression set', 4200],
-  ['Write', 'file_path=' + (c && !c.fix && !c.side ? bugFile(c) : out)]];
-const testSummary = (c, solo) => !c ? solo : c.side ? 'Smoke suite on build ' + ver(c.build) + ': all passed.'
-  : c.fix ? c.bugId + ' verified fixed on build ' + ver(c.build) + ', regression 16/16 passed.' : '11 of 12 cases passed. 1 bug filed: ' + c.bugId + '.';
-const DEMO_STEPS = {
-  'backend-dev':c => devSteps(c, 'src/api/orders/service.ts', 'api'),
-  'frontend-dev':c => devSteps(c, 'src/components/Table.tsx', 'ui'),
-  'code-reviewer':c => [['Bash', 'command=git diff main'], ['Read', 'file_path=' + (c?.file || 'src/api/routes.ts')], ['Task', 'description=security scan', 600], ['Task', 'description=test coverage', 4200], ['Write', 'file_path=review.md']],
-  'build-agent':c => c ? [['Bash', 'command=npm ci'], ['Bash', 'command=npm run build'], ['Task', 'description=unit tests', 600], ['Task', 'description=deploy to test env', 4200], ['Write', 'file_path=build-report.md']]
-    : [['Read', 'file_path=package.json'], ['Bash', 'command=npm outdated'], ['Write', 'file_path=dependency-report.md']],
-  'test-lead':c => c?.signoff ? [['Read', 'file_path=results.md'], ['Write', 'file_path=test-report.md']]
-    : [['Read', 'file_path=build-report.md'], ['Glob', 'pattern=test-cases/**/*.md'], ['Write', 'file_path=test-plan.md']],
-  'ui-tester':c => testSteps(c, 'ui-results.md'),
-  'api-tester':c => testSteps(c, 'api-results.md'),
-};
-const DEMO_SUMMARY = {
-  'backend-dev':c => !c ? 'Order service refactor done, tests pass.' : c.fix ? 'Fixed ' + c.bugId + ': ' + c.bug + '. Unit tests pass.' : c.item + ' done, unit tests pass.',
-  'frontend-dev':c => !c ? '6 lint warnings fixed.' : c.fix ? 'Fixed ' + c.bugId + ': ' + c.bug + '. Unit tests pass.' : c.item + ' done, unit tests pass.',
-  'code-reviewer':c => !c ? '2 open pull requests reviewed, 1 needs changes.' : c.fix ? 'Fix for ' + c.bugId + ' approved.' : 'Approved with 1 minor comment.',
-  'build-agent':c => !c ? 'Dependency check: 2 packages need updates.' : 'Build ' + ver(c.build) + ' green, deployed to the test environment.',
-  'test-lead':c => !c ? 'Test plan updated: 4 new cases.' : c.signoff ? 'Test report for build ' + ver(c.build) + ': all passed.'
-    : c.fix ? 'Retest plan for ' + c.bugId + ' ready.' : 'Test plan for ' + c.item + ': 12 cases, 2 testers.',
-  'ui-tester':c => testSummary(c, 'UI smoke suite: 18/18 passed.'),
-  'api-tester':c => testSummary(c, 'API contract check: 42/42 passed.'),
-};
-// hand-offs after a story run: [[next agent, message, ctx for the next run], ...]; a message to the CEO ends the story
-const DEMO_HANDOFF = {
-  'backend-dev':c => [['code-reviewer', (c.fix ? 'Fix for ' + c.bugId : c.item) + ' is ready for review.', c]],
-  'frontend-dev':c => [['code-reviewer', (c.fix ? 'Fix for ' + c.bugId : c.item) + ' is ready for review.', c]],
-  'code-reviewer':c => [['build-agent', 'Approved ' + (c.fix ? 'the fix for ' + c.bugId : c.item) + ', please build.', c]],
-  'build-agent':c => [['test-lead', c.fix ? 'Build ' + ver(c.build) + ' with the fix for ' + c.bugId + ' is on the test environment, please retest.'
-    : 'Build ' + ver(c.build) + ' is ready on the test environment (' + c.item + '), please test.', c]],
-  'test-lead':c => {
-    if (c.signoff) return [['ceo', 'Build ' + ver(c.build) + ' passed testing and ' + c.bugId + ' is closed. Ready to release when you decide.', c]];
-    if (c.fix) return [[c.tester, 'Please retest ' + c.bugId + ' on build ' + ver(c.build) + ' and run the regression set.', c]];
-    const other = c.tester === 'ui-tester' ? 'api-tester' : 'ui-tester';
-    return [[c.tester, 'Please test ' + c.item + ' on build ' + ver(c.build) + '.', c],
-      [other, 'Please run the ' + (other === 'ui-tester' ? 'UI' : 'API') + ' smoke suite on build ' + ver(c.build) + '.', { ...c, side:true }]];
-  },
-  'ui-tester':c => testerHandoff(c),
-  'api-tester':c => testerHandoff(c),
-};
-function testerHandoff(c) {
-  if (c.side) return [];
-  if (c.fix) return [['test-lead', c.bugId + ' retest passed on build ' + ver(c.build) + ', regression is green.', { ...c, signoff:true }]];
-  return [[c.dev, 'Bug found on build ' + ver(c.build) + ': ' + c.bugId + ', ' + c.bug + '. Repro steps are in ' + bugFile(c) + '.',
-    { ...c, fix:true, build:undefined }]];
+const DEMO_FEATURES = ['Batch import', 'Audit trail export', 'Instrument status page'];
+const DEMO_LIBS = { dev:['xml-parser', '2.4.1', '2.4.3'], test:['report-plugin', '1.9.0', '1.9.4'] };
+let demoBug = 230, demoRun = 1883, demoTurn = 0;
+const pickOne = l => l[Math.floor(Math.random() * l.length)];
+// Dev: an opened bug on Retina or in the Azure DevOps backlog → fix suggestion → merge request draft → CEO
+function demoBugStory(from) {
+  const b = DEMO_BUGS[demoTurn++ % DEMO_BUGS.length], id = (from === 'retina' ? 'RET-' : 'ADO-') + ++demoBug, md = 'fix-' + id + '.md';
+  return [[
+    { agent:from === 'retina' ? 'dev-bug-fixer' : 'dev-backlog-fixer', label:'Opened bug ' + id,
+      steps:[[from === 'retina' ? 'Retina' : 'AzureDevOps', 'query=opened bugs'], ['Grep', 'pattern=' + b.grep], ['Read', 'file_path=' + b.file], ['Write', 'file_path=' + md]],
+      summary:id + ' (' + b.title + '): fix suggested, ' + b.fix + '.', say:'Fix suggestion for ' + id + ' (' + b.title + ') is in ' + md + '. Please prepare the merge request.' },
+    { agent:'dev-mr-writer', label:'Merge request for ' + id,
+      steps:[['Read', 'file_path=' + md], ['Read', 'file_path=' + b.file], ['Write', 'file_path=mr-' + id + '.patch'], ['Write', 'file_path=mr-' + id + '.md']],
+      summary:'Merge request draft for ' + id + ' ready, not opened.', say:'Merge request draft for ' + id + ' is ready in mr-' + id + '.md. Opening it is your call.' },
+  ]];
 }
-// CEO routing in the demo: the first match gets the request, otherwise the Frontend Dev
-const ROUTES = [[/\b(retest|test|tests|testing|qa|regression|smoke)\b/i, 'test-lead'], [/\b(build|pipeline|deploy)\b/i, 'build-agent'],
-  [/\b(review|pull request|pr)\b/i, 'code-reviewer'], [/\b(api|backend|endpoint|server|database|service)\b/i, 'backend-dev']];
-const BUG_WORDS = /\b(bug|fix|broken|crash|crashes|error|fails?|failing|wrong)\b/i;
+const DEMO_STORIES = {
+  bug:() => demoBugStory('retina'),
+  backlogBug:() => demoBugStory('azure'),
+  // Dev and Test: libraries and frameworks checked against CVE databases; Dev also gets an upgrade merge request draft
+  vuln(team) {
+    const [lib, from, to] = DEMO_LIBS[team], manifest = team === 'dev' ? 'pom.xml' : 'tests/pom.xml';
+    const scan = { agent:team + '-vuln-scanner', label:'Library vulnerability check',
+      steps:[['Read', 'file_path=' + manifest], ['Bash', 'command=list dependencies'], ['WebSearch', 'query=CVE ' + lib + ' ' + from], ['WebFetch', 'url=CVE database'], ['Write', 'file_path=vulnerability-report.md']],
+      summary:'48 libraries checked: ' + lib + ' ' + from + ' has a known high CVE.' };
+    if (team !== 'dev') return [[{ ...scan, say:lib + ' ' + from + ' in the test code has a known high CVE; ' + to + ' fixes it. Details in vulnerability-report.md.' }]];
+    return [[{ ...scan, say:lib + ' ' + from + ' has a known high CVE; ' + to + ' fixes it. Please prepare the upgrade merge request.' },
+      { agent:'dev-mr-writer', label:'Upgrade ' + lib + ' to ' + to,
+        steps:[['Read', 'file_path=vulnerability-report.md'], ['Read', 'file_path=' + manifest], ['Write', 'file_path=mr-' + lib + '-' + to + '.patch']],
+        summary:'Upgrade merge request draft ready, not opened.', say:'Merge request draft to upgrade ' + lib + ' to ' + to + ' is ready. Opening it is your call.' }]];
+  },
+  // Dev and Test: VM health from the Grafana dashboard; reports to the CEO only when something is wrong
+  vm(team) {
+    const bad = Math.random() < .4, vm = team + '-vm-0' + (2 + Math.floor(Math.random() * 4));
+    return [[{ agent:team + '-vm-monitor', label:(team === 'dev' ? 'Dev' : 'Test') + ' VM health check',
+      steps:[['Grafana', 'dashboard=' + team + ' VMs'], ['Grafana', 'panels=CPU, memory, disk'], ['Write', 'file_path=vm-health.md']],
+      summary:bad ? vm + ': disk 91% full. Other VMs healthy.' : 'All 6 VMs healthy.',
+      say:bad ? vm + ' disk is 91% full and grows about 2% a day. Cleanup suggestion in vm-health.md.' : null }]];
+  },
+  // Test: Retina ↔ Azure DevOps sync, the most important Retina check
+  sync() {
+    const r = demoRun;
+    return [[{ agent:'test-sync-checker', label:'Retina ↔ Azure DevOps sync',
+      steps:[['Retina', 'query=test runs, last 24 h'], ['AzureDevOps', 'query=test runs, last 24 h'], ['SyncTool', 'compare=codebase, Azure DevOps, Retina'], ['Write', 'file_path=sync-report.md']],
+      summary:'3 test runs and 1 backlog item are missing on Retina.',
+      say:'Retina is missing 3 test runs from Azure DevOps (#' + (r - 2) + ' to #' + r + ') and 1 backlog item. List in sync-report.md; publishing them is your call.' }]];
+  },
+  pipeline() {
+    const r = ++demoRun;
+    return [[{ agent:'test-pipeline-fixer', label:'Failed pipeline #' + r,
+      steps:[['AzureDevOps', 'pipeline=nightly-regression #' + r], ['Read', 'file_path=pipeline-' + r + '.log'], ['Grep', 'pattern=ERROR'], ['Write', 'file_path=pipeline-fix.md']],
+      summary:'#' + r + ' failed: the test VM image is out of date. Fix suggested.',
+      say:'Nightly regression #' + r + ' failed because the test VM image is out of date. Suggested fix in pipeline-fix.md; applying it needs your OK.' }]];
+  },
+  branches() {
+    return [[{ agent:'test-branch-keeper', label:'Old branches and pipelines',
+      steps:[['AzureDevOps', 'query=branches and pipelines'], ['Bash', 'command=git branch -r --merged main'], ['Write', 'file_path=cleanup-list.md']],
+      summary:'14 branches and 3 pipelines idle for 90+ days.',
+      say:'14 branches and 3 pipelines have been idle for 90+ days. Nothing is deleted; the list in cleanup-list.md waits for your approval.' }]];
+  },
+  precheck() {
+    const bad = Math.random() < .6;
+    return [[{ agent:'test-precheck', label:'Commit pre-check',
+      steps:[['Bash', 'command=git diff --cached --name-only'], ['Grep', 'pattern=Scenario Outline'], ['Grep', 'pattern=@TC-[0-9]+'], ['Write', 'file_path=precheck.md']],
+      summary:bad ? '1 duplicate test ID (TC-1042) and 1 Scenario Outline without Examples.' : 'Changes are clean: outlines valid, test IDs unique.',
+      say:bad ? 'Commit pre-check: TC-1042 is used twice and one Scenario Outline has no Examples. Details in precheck.md.' : null }]];
+  },
+  ready() {
+    const id = 'RET-' + (demoBug - 1), b = DEMO_BUGS[(demoTurn + 1) % DEMO_BUGS.length];
+    return [[{ agent:'test-ready-explainer', label:'Ready to test: ' + id,
+      steps:[['Retina', 'query=Ready to test'], ['AzureDevOps', 'work item=' + id + ', linked commits'], ['Read', 'file_path=' + b.file], ['Write', 'file_path=ready-to-test.md']],
+      summary:id + ' explained: what changed and what to test.' }]];
+  },
+  // a new feature file on Google Drive: Dev gets development recommendations, Test gets new test cases and then a coverage check
+  feature() {
+    const f = DEMO_FEATURES[demoTurn++ % DEMO_FEATURES.length], doc = 'Feature - ' + f + '.docx';
+    return [
+      [{ agent:'dev-feature-advisor', label:'Feature file: ' + f,
+        steps:[['GoogleDrive', 'file=' + doc], ['Read', 'file_path=' + doc], ['Grep', 'pattern=' + f.split(' ')[0]], ['Write', 'file_path=dev-recommendations.md']],
+        summary:'7 requirements read; 4 development recommendations.', say:'Development recommendations for ' + f + ' are in dev-recommendations.md.' }],
+      [{ agent:'test-case-designer', label:'Feature file: ' + f,
+        steps:[['GoogleDrive', 'file=' + doc], ['Read', 'file_path=' + doc], ['Glob', 'pattern=features/**/*.feature'], ['Write', 'file_path=new-test-cases.md']],
+        summary:'9 new test cases recommended.', say:f + ': 9 new test cases in new-test-cases.md. Please include them in the coverage check.' },
+       ...DEMO_STORIES.coverage()[0]],
+    ];
+  },
+  // Test: coverage % from feature files, Retina PRQs and USPs, and the codebase
+  coverage() {
+    return [[{ agent:'test-coverage', label:'Test coverage',
+      steps:[['GoogleDrive', 'folder=Feature files'], ['Retina', 'query=PRQ, USP'], ['Task', 'description=map requirements to tests', 4200], ['Write', 'file_path=coverage-report.md']],
+      summary:'Coverage 78%: 41 of 52 PRQs have tests.', say:'Coverage is 78%: 11 PRQs have no test. 6 recommended test cases are in coverage-report.md.' }]];
+  },
+  // Dev side of code coverage: what it produces is not decided yet; for now it only reads
+  requirements() {
+    return [[{ agent:'dev-requirements', label:'PRQs and USPs',
+      steps:[['Retina', 'query=PRQ, USP'], ['GoogleDrive', 'folder=Feature files'], ['Write', 'file_path=requirements-notes.md']],
+      summary:'52 PRQs and 8 USPs read; notes written.' }]];
+  },
+};
+// CEO routing in the demo: the first match picks the story; otherwise a bug story (Dev office) or a ready-to-test story (Test office)
+const DEMO_ROUTES = [
+  [/feature|google drive|\.docx/i, 'feature'], [/coverage|\bprqs?\b|\busps?\b/i, 'coverage'],
+  [/sync|mismatch|missing on retina/i, 'sync'], [/pipeline/i, 'pipeline'], [/branch|clean ?up/i, 'branches'],
+  [/pre-?check|commit|scenario|test id/i, 'precheck'], [/vulnerab|\bcves?\b|librar|framework|security/i, 'vuln'],
+  [/\bvms?\b|grafana|dashboard|health/i, 'vm'], [/ready to test|explain/i, 'ready'],
+  [/azure|backlog/i, 'backlogBug'], [/bug|fix|broken|crash|error/i, 'bug'],
+];
+// scheduled and event-driven work that the demo starts by itself, per team
+const DEMO_AUTO = { dev:['bug', 'backlogBug', 'vuln', 'vm', 'requirements', 'feature'], test:['sync', 'pipeline', 'branches', 'precheck', 'ready', 'vuln', 'vm', 'coverage', 'feature'] };
+const onScreenTeam = () => OFFICE === 'test' ? 'test' : 'dev';
+const teamFor = text => /\b(test|testing|qa)\b/i.test(text) ? 'test' : /\b(dev|development|developers?)\b/i.test(text) ? 'dev' : onScreenTeam();
 const demo = (() => {
   const later = (ms, f) => setTimeout(f, ms);
   const emit = o => handleEvent({ time:new Date().toISOString(), ...o });
   const addTokens = (id, n) => emit({ type:'tokens', agent:id, total:tokensOf(id) + n });
-  const val = (v, c) => typeof v === 'function' ? v(c) : v;
-  const run = (id, label, ctx = null) => {
-    const a = findAgent(id); if (!a || a.state === 'working') return false;
-    if (id === 'build-agent' && ctx) ctx.build ??= ++demoBuild;
-    const run_id = 'demo-' + Date.now() + '-' + id; const t0 = Date.now();
-    emit({ type:'run_started', run_id, agent:id, label });
+  const busy = a => a.state === 'working' || a.state === 'thinking';
+  const run = (stage, onDone) => {
+    const id = stage.agent, a = findAgent(id); if (!a || busy(a)) return false;
+    const run_id = 'demo-' + Date.now() + '-' + id, t0 = Date.now();
+    emit({ type:'run_started', run_id, agent:id, label:stage.label });
     let t = 900;
     later(500, () => addTokens(id, 20000 + Math.floor(Math.random() * 18000)));
-    (val(DEMO_STEPS[id], ctx) || [['Read', 'file_path=README.md']]).forEach(([tool, detail, gap]) => {
+    (stage.steps || [['Read', 'file_path=README.md']]).forEach(([tool, detail, gap]) => {
       later(t, () => { emit({ type:'progress', run_id, agent:id, tool, detail }); addTokens(id, 20000 + Math.floor(Math.random() * 18000)); });
       t += gap ?? 1700 + Math.random() * 1500;
     });
     later(t + 600, () => {
-      emit({ type:'run_finished', run_id, agent:id, status:'ok', duration_s:(Date.now() - t0) / 1000, summary:val(DEMO_SUMMARY[id], ctx) || '' });
-      if (ctx) (val(DEMO_HANDOFF[id], ctx) || []).forEach(([next, text, c], i) => later(1200 + i * 500, () => deliver(id, next, text, c)));
+      emit({ type:'run_finished', run_id, agent:id, status:'ok', duration_s:(Date.now() - t0) / 1000, summary:stage.summary || '' });
+      later(1200, onDone);
     });
     return true;
   };
-  // a busy agent picks up its message as soon as it is free
-  const runWhenFree = (id, label, ctx) => {
-    const a = findAgent(id); if (!a) return;
-    if (a.state === 'working' || a.state === 'thinking') later(1500, () => runWhenFree(id, label, ctx));
-    else run(id, label, ctx);
+  // a busy agent picks up its stage as soon as it is free
+  const runWhenFree = (stage, onDone) => { if (!run(stage, onDone)) later(1500, () => runWhenFree(stage, onDone)); };
+  // one chain: each stage's message goes to the next stage's agent, the last one's to the CEO
+  const play = (chain, i = 0) => {
+    const stage = chain[i]; if (!stage) return;
+    runWhenFree(stage, () => {
+      if (!stage.say) return;
+      const next = chain[i + 1];
+      handleMessage({ from:stage.agent, to:next ? next.agent : 'ceo', text:stage.say, onArrive:() => { if (next) play(chain, i + 1); } }, false, !!next);
+    });
   };
-  const deliver = (from, to, text, ctx) => handleMessage({ from, to, text,
-    onArrive:() => to === 'ceo' ? ctx?.onEnd?.() : runWhenFree(to, shorten(text, 60), ctx) }, false, to !== 'ceo');
-  const nextWork = dev => { const list = DEMO_WORK.filter(w => !dev || w.dev === dev); return list[demoWork++ % list.length]; };
-  const newStory = (w, extra) => ({ ...w, tester:TESTER[w.dev], bugId:'BUG-' + ++demoBug, fix:false, ...extra });
-  // a request typed to the CEO: starts a story at the routed agent; test-side starts test the latest build
-  const storyFor = (id, text) => {
-    const dev = DEV_OF[id] || (/\b(api|backend|endpoint|server|database|service)\b/i.test(text) ? 'backend-dev' : 'frontend-dev');
-    const c = newStory(nextWork(dev), { item:shorten(text, 48) });
-    if (BUG_WORDS.test(text)) Object.assign(c, { fix:true, bug:shorten(text, 60) });
-    if (id === 'test-lead' || TESTER[dev] === id) c.build = demoBuild;
-    return c;
-  };
-  const autoStory = () => { const c = newStory(nextWork(), { onEnd:() => later(8000, autoStory) }); runWhenFree(c.dev, c.item, c); };
+  const chainsOf = (key, team) => (DEMO_STORIES[key]?.(team) || []).map(c => c.filter(s => findAgent(s.agent))).filter(c => c.length);
   return {
     ceo(text) {
       const run_id = 'demo-ceo-' + Date.now();
       emit({ type:'ceo_started', run_id });
       return new Promise(done => later(3000, () => {
-        const id = [ROUTES.find(([re]) => re.test(text))?.[1], 'frontend-dev'].find(x => x && findAgent(x));
-        if (!id) { emit({ type:'ceo_finished', run_id, status:'ok', duration_s:3, reply:'There is no agent for this in the demo.', assigned:[] }); done(); return; }
+        const key = DEMO_ROUTES.find(([re]) => re.test(text))?.[1] || (onScreenTeam() === 'test' ? 'ready' : 'bug');
+        const chains = chainsOf(key, teamFor(text));
+        if (!chains.length) { emit({ type:'ceo_finished', run_id, status:'ok', duration_s:3, reply:'There is no agent for this in the demo.', assigned:[] }); done(); return; }
+        const first = chains.map(c => c[0].agent), names = first.map(id => findAgent(id).name);
         emit({ type:'ceo_finished', run_id, status:'ok', duration_s:3,
-          reply:findAgent(id).name + ' is on it. Bugs go back to Dev; the Test Lead reports to me when the build passes.',
-          assigned:[{ agent:id, prompt:shorten(text, 120) }] });
-        const ctx = storyFor(id, text);
-        later(2200, () => runWhenFree(id, shorten(text, 60), ctx));
+          reply:names.join(' and ') + (names.length > 1 ? ' are' : ' is') + ' on it. Anything to publish, delete or merge comes back to you.',
+          assigned:first.map(agent => ({ agent, prompt:shorten(text, 120) })) });
+        chains.forEach(c => later(2200, () => play(c)));
         done();
       }));
     },
     start() {
       const before = (min, o) => handleEvent({ time:new Date(Date.now() - min * 60000).toISOString(), ...o });
-      before(185, { type:'run_started', run_id:'d-1', agent:'build-agent', label:'Nightly build' });
-      before(183, { type:'run_finished', run_id:'d-1', agent:'build-agent', status:'ok', duration_s:212, summary:'Build ' + ver(demoBuild) + ' green, deployed to the test environment.' });
-      before(42, { type:'run_started', run_id:'d-2', agent:'test-lead', label:'Overnight regression report' });
-      before(41, { type:'run_finished', run_id:'d-2', agent:'test-lead', status:'ok', duration_s:64, summary:'Regression on ' + ver(demoBuild) + ': 214/216 passed, 2 flaky.' });
-      [['build-agent', 96000], ['test-lead', 54000], ['ui-tester', 188000], ['api-tester', 121000]].forEach(([id, n]) => emit({ type:'tokens', agent:id, total:n }));
+      [['test-branch-keeper', 190, 'Old branches and pipelines', '12 branches idle for 90+ days, listed for your approval.'],
+        ['dev-vuln-scanner', 140, 'Library vulnerability check', '48 libraries checked, no new CVEs.'],
+        ['test-sync-checker', 45, 'Retina ↔ Azure DevOps sync', 'Retina and Azure DevOps match.']].forEach(([agent, min, label, summary], i) => {
+        if (!findAgent(agent)) return;
+        before(min, { type:'run_started', run_id:'d-' + i, agent, label });
+        before(min - 2, { type:'run_finished', run_id:'d-' + i, agent, status:'ok', duration_s:95, summary });
+      });
+      [['test-branch-keeper', 61000], ['dev-vuln-scanner', 88000], ['test-sync-checker', 74000], ['dev-vm-monitor', 23000]]
+        .forEach(([id, n]) => emit({ type:'tokens', agent:id, total:n }));
       if (!AUTO) return;
-      later(600, autoStory);
-      // idle agents do a small solo job now and then (never more than 3 agents busy)
-      setInterval(() => {
-        const asleep = AGENTS.filter(a => a.state === 'sleeping' && a.id !== 'ceo');
-        if (workingAgents().length >= 3 || !asleep.length) return;
-        const a = asleep[Math.floor(Math.random() * asleep.length)];
-        run(a.id, a.sample_task || 'task');
-      }, 12000);
+      // mostly work in the office on screen, now and then in the other one (it shows up as a count on the switch)
+      const tick = () => {
+        if (workingAgents().length >= 3) return;
+        const own = onScreenTeam(), team = Math.random() < .85 ? own : own === 'dev' ? 'test' : 'dev';
+        const chains = chainsOf(pickOne(DEMO_AUTO[team]), team);
+        if (chains.length && chains.every(c => findAgent(c[0].agent).state === 'sleeping')) chains.forEach(c => play(c));
+      };
+      later(600, tick);
+      setInterval(tick, 9000);
     },
   };
 })();
@@ -1159,7 +1361,7 @@ function highlightRoom(id) { selectedRoom = id; ROOMS.forEach(o => { o.floor3d.m
 function pick(e) {
   mouse.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   ray.setFromCamera(mouse, camera);
-  const hits = ray.intersectObjects(pickable, false);
+  const hits = ray.intersectObjects(pickable.filter(m => m.userData.room ? roomShown(findRoom(m.userData.room)) : agentShown(findAgent(m.userData.agent))), false);
   const ah = hits.find(h => h.object.userData.agent);
   if (ah) { const a = findAgent(ah.object.userData.agent); return { agent:a.id, room:a.room }; }
   return hits[0] ? { room:hits[0].object.userData.room } : null;
@@ -1200,12 +1402,21 @@ $('command').addEventListener('submit', e => { e.preventDefault(); const i = $('
 /* ---------- agent labels (non-overlapping) ---------- */
 const labelRoot = $('labels');
 const labels = new Map();
+// what starts an agent: shown on its label while you hover it
+const TRIGGER_TAG = { you:'You', ceo:'Via CEO', schedule:'Scheduled', event:'On event' };
+function triggerOf(a) {
+  if (a.id === 'ceo') return { kind:'you', text:'When you talk' };
+  const kind = Object.hasOwn(TRIGGER_TAG, a.trigger) && a.trigger !== 'you' ? a.trigger : 'ceo';
+  return { kind, text:String(a.schedule || (kind === 'ceo' ? 'When the CEO assigns work' : '')).slice(0, 60) };
+}
 function getLabel(a) {
   if (!labels.has(a.id)) {
     const d = el('div', 'label3d'); const what = el('div', 'what'); const tok = el('div', 'tok'); const stem = el('div', 'stem');
     tok.style.display = 'none';
-    d.append(el('div', 'name', a.name), what, tok, stem); labelRoot.append(d);
-    labels.set(a.id, { d, what, tok, stem, text:'', tokText:'', cls:'', w:0, h:0 });
+    const trig = el('div', 'trig'), { kind, text } = triggerOf(a);
+    trig.append(el('i', kind, TRIGGER_TAG[kind]), text); trig.style.display = 'none';
+    d.append(el('div', 'name', a.name), what, tok, trig, stem); labelRoot.append(d);
+    labels.set(a.id, { d, what, tok, trig, stem, text:'', tokText:'', cls:'', hover:false, w:0, h:0 });
   }
   return labels.get(a.id);
 }
@@ -1224,11 +1435,13 @@ function updateLabels() {
   const items = [];
   AGENTS.forEach(a => {
     const l = getLabel(a);
-    const show = a.state !== 'sleeping' || hovered?.agent === a.id;
+    const hover = hovered?.agent === a.id;
+    const show = agentShown(a) && (a.state !== 'sleeping' || hover);
     l.d.style.display = show ? '' : 'none';
     if (!show) return;
     const [cls, text] = labelText(a);
     let changed = false;
+    if (l.hover !== hover) { l.trig.style.display = hover ? '' : 'none'; l.hover = hover; changed = true; }
     if (l.text !== text) { l.what.textContent = text; l.text = text; changed = true; }
     const tokText = !a.sub && cls !== 'sleeping' && tokensOf(a.id) ? kShort(tokensOf(a.id)) + ' tokens' : '';
     if (l.tokText !== tokText) { l.tok.textContent = tokText; l.tok.style.display = tokText ? '' : 'none'; l.tokText = tokText; changed = true; }
@@ -1276,7 +1489,7 @@ function updateRoomNames() {
 
 /* ---------- render loop ---------- */
 const clock = new THREE.Clock();
-let ledT = 0;
+let ledT = 0, vmT = 0;
 function animateAgent(a, t, dt) {
   const asleep = a.state === 'sleeping' || a.state === 'queued';
   a.cat.setState(asleep ? 'sleeping' : a.state);
@@ -1290,7 +1503,7 @@ function animateAgent(a, t, dt) {
     s.material.opacity = Math.sin(p * Math.PI) * .85;
     s.scale.setScalar(.3 + p * .35);
   });
-  if ((a.state === 'working' || a.state === 'thinking') && t - a.screenT > .25) { a.screenT = t; refreshScreen(a); }
+  if ((a.state === 'working' || a.state === 'thinking') && t - a.screenT > .25 && a.group.visible) { a.screenT = t; refreshScreen(a); }
 }
 function loop() {
   const dt = Math.min(clock.getDelta(), .05), t = clock.elapsedTime;
@@ -1298,6 +1511,7 @@ function loop() {
   AGENTS.forEach(a => animateAgent(a, t, dt));
   updateEnvelopes(dt); animateSubAgents(t, dt);
   if (t - ledT > .16) { ledT = t; drawLeds(t); }
+  if (t - vmT > .5) { vmT = t; vmBoards.forEach(b => { if (roomShown(b.room)) drawVmBoard(b, t); }); }
   controls.update();
   renderer.render(scene, camera);
   updateLabels();
@@ -1307,6 +1521,8 @@ function loop() {
 addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); fitView(); });
 
 /* ---------- start ---------- */
+buildOfficeSwitch();
+setOffice(firstOffice());
 if (DEMO) { setConn('demo', 'Demo · no backend'); demo.start(); }
 else if (!apiAgents.length) {
   setConn('off', 'No server');
