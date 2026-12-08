@@ -15,6 +15,11 @@ DEFAULT_CONFIG_PATH = REPO_ROOT / "config.yaml"
 DATA_DIR = REPO_ROOT / "data"
 KUBECONFIG_DIR = REPO_ROOT / "kubeconfigs"  # drop kubeconfig files here (gitignored)
 FRONTEND_DIST = REPO_ROOT / "frontend" / "dist"
+# The repository this app lives in also holds the Home page (served at /) and the Agent Office (served at /office/);
+# the dashboard's own UI is served at /vm/.
+HUB_ROOT = REPO_ROOT.parent
+HOME_DIR = HUB_ROOT / "home"
+OFFICE_DIR = HUB_ROOT / "office"
 
 
 class Settings(BaseModel):

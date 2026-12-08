@@ -25,7 +25,8 @@ def main() -> None:
     logging.getLogger("apscheduler").setLevel(logging.WARNING)
     local_only = args.host in ("127.0.0.1", "localhost", "::1")
     app = create_app(load_settings(args.config), demo=args.demo, local_only=local_only, config_path=args.config)
-    print(f"\n  VM Dashboard{' (DEMO DATA)' if args.demo else ''}: http://{args.host}:{args.port}\n")
+    url = f"http://{args.host}:{args.port}"
+    print(f"\n  UltraCU{' (DEMO DATA)' if args.demo else ''}: {url}\n  VM Dashboard: {url}/vm/   Agent Office: {url}/office/\n")
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
 
 

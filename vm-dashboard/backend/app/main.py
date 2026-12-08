@@ -1,4 +1,4 @@
-"""FastAPI app: JSON API under /api, and the built React UI at /."""
+"""FastAPI app: JSON API under /api, the Home page at /, the built React UI at /vm/ and the Agent Office at /office/."""
 
 from __future__ import annotations
 
@@ -11,11 +11,12 @@ from typing import Optional
 from urllib.parse import urlparse
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
-from fastapi.staticfiles import StaticFiles
 
-from .config import DATA_DIR, FRONTEND_DIST, Settings, config_file_path, load_settings, save_config_values
+from .config import (DATA_DIR, FRONTEND_DIST, HOME_DIR, OFFICE_DIR, Settings, config_file_path, load_settings,
+                     save_config_values)
+from .credentials import FILE_NAME as CREDENTIALS_FILE, CredentialIn, Credentials, CredentialView, Service
 from .kubeconfigs import (MAX_BYTES, KubeconfigCheck, forget_names, forget_source, inspect_kubeconfig, load_names,
                           replace_kubeconfig, save_kubeconfig)
 from .models import ClusterSnapshot
@@ -165,6 +166,8 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
         return snap
 
     catalog = Catalog(settings.recommendations_file)
+    # the tools' credentials from the Home page, next to the history database (in memory for a test database)
+    credentials = Credentials(None if settings.db_path == ":memory:" else Path(settings.db_path).parent / CREDENTIALS_FILE)
     delete_lock = threading.Lock()  # one pod deletion request at a time
 
     def add_recommendations(vm: VMDetail) -> None:
@@ -521,6 +524,32 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
         navify.set_token(body.token)
         return {"pasted_token": navify.using_pasted_token}
 
+    # ---- credentials for the other tools (Home page): the secrets never leave the backend
+    def _credentials_guard(request: Request) -> None:
+        if not local_only:
+            raise HTTPException(403, "Credentials can only be changed when the app listens on 127.0.0.1.")
+        if request.method != "DELETE" and not request.headers.get("content-type", "").startswith("application/json"):
+            raise HTTPException(415, "Send the credentials as JSON.")
+
+    @app.get("/api/credentials")
+    def get_credentials() -> dict[str, CredentialView]:
+        """Which tools have credentials saved: address and user name, and only whether a secret is saved."""
+        return credentials.views()
+
+    @app.put("/api/credentials/{service}")
+    def put_credentials(service: Service, body: CredentialIn, request: Request) -> CredentialView:
+        _credentials_guard(request)
+        try:
+            return credentials.set(service, body)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    @app.delete("/api/credentials/{service}")
+    def delete_credentials(service: Service, request: Request) -> dict:
+        _credentials_guard(request)
+        credentials.forget(service)
+        return {"deleted": service}
+
     def add_edge(edge_id: str, name: str, saved=lambda: None) -> dict:
         """Downloads one edge's kubeconfig from Navify (slow), saves it named after the edge and checks it.
         saved() is called once the VM is on the dashboard, before its first check."""
@@ -652,17 +681,44 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
             return {"checked": 1}
         return {"checked": len(monitor.run_all())}
 
-    # ---- UI
-    if FRONTEND_DIST.is_dir():
-        app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")
+    # ---- pages: the Home page at /, the VM Dashboard at /vm/, the Agent Office at /office/
+    # pages and their scripts are checked for a new version on every load (cheap with the ETag), so an update shows at once
+    REVALIDATE = {"Cache-Control": "no-cache"}
 
-        @app.get("/{path:path}", include_in_schema=False)
-        def spa(path: str):
-            if path.startswith("api/"):
-                raise HTTPException(404)
-            file = (FRONTEND_DIST / path).resolve()
-            if path and file.is_file() and FRONTEND_DIST.resolve() in file.parents:
-                return FileResponse(file)
-            return FileResponse(FRONTEND_DIST / "index.html")
+    def file_in(root: Path, path: str) -> Optional[Path]:
+        """root/path when it is a file inside root (no way out with ..), else None."""
+        file = (root / path).resolve()
+        return file if path and file.is_file() and root.resolve() in file.parents else None
+
+    @app.get("/vm", include_in_schema=False)
+    def vm_root():
+        return RedirectResponse("/vm/")
+
+    if FRONTEND_DIST.is_dir():
+        @app.get("/vm/{path:path}", include_in_schema=False)
+        def dashboard(path: str):
+            return FileResponse(file_in(FRONTEND_DIST, path) or FRONTEND_DIST / "index.html")  # its routes are #/...
+
+    @app.get("/office", include_in_schema=False)
+    def office_root():
+        return RedirectResponse("/office/")
+
+    @app.get("/office/{path:path}", include_in_schema=False)
+    def office(path: str):
+        file = file_in(OFFICE_DIR, path or "index.html")
+        if not file:
+            raise HTTPException(404)
+        return FileResponse(file, headers=REVALIDATE)
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def home(path: str):
+        if path.startswith("api/"):
+            raise HTTPException(404)
+        file = file_in(HOME_DIR, path or "index.html")
+        if file:
+            return FileResponse(file, headers=REVALIDATE)
+        if not path and FRONTEND_DIST.is_dir():  # no Home page next to the app: the dashboard is the start page
+            return RedirectResponse("/vm/")
+        raise HTTPException(404)
 
     return app
