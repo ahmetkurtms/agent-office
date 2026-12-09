@@ -114,6 +114,14 @@ h2 { font-size: 18px; font-weight: 700; margin-bottom: 12px; }
 .btn.link { border-color: transparent; background: none; color: var(--ink-3); padding: 7px 6px; }
 .field-help { font-weight: 400; color: var(--ink-3); }
 .field-help a { color: var(--accent-ink); font-weight: 600; }
+.cf { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--hairline); }
+.cf-head { font-size: 13px; font-weight: 700; color: var(--ink-2); }
+.cf p { margin: 0; }
+.cf .conn-actions { margin-top: 0; }
+.gh-code { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.gh-code .code { font: 700 22px/1 ui-monospace, Consolas, monospace; letter-spacing: .12em; padding: 8px 12px; border-radius: 8px;
+  background: var(--surface); border: 1px dashed var(--hairline-strong); }
+.conn-msg a { color: var(--accent-ink); font-weight: 600; }
 .more { display: flex; flex-direction: column; gap: 12px; }
 .more summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--ink-2); }
 .more[open] summary { margin-bottom: 4px; }

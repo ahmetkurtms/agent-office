@@ -12,6 +12,8 @@ at `/sync/`, the **Test Case Sync** tab. It runs in *managed* mode there:
 - the Azure DevOps, Retina and codebase connections come from the Home page (`vm-dashboard/data/credentials.json`);
   the dashboard's own Credentials panel is hidden and its `/api/credentials` refuses changes;
 - the tab stays locked until Azure DevOps and Retina are saved on Home and were not refused when tried.
+- the Cloudflare Access token for Retina comes from a pasted cookie or, after **Sign in with Cloudflare** on Home,
+  from `cloudflared` (`vm-dashboard/backend/app/cfaccess.py`), renewed before each request when it changed.
 
 Nothing to install: the package uses only Python's standard library.
 

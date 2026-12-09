@@ -61,6 +61,15 @@
       <div id="connections" class="connections"></div>
       <div id="offline" class="error-box" hidden>The app's server is not running, so connections cannot be saved. Start it with <code>start.bat</code> (Mac: <code>./start.command</code>) and open <code>http://127.0.0.1:8000</code>.</div>
     </section>
+
+    <section aria-labelledby="ai-title">
+      <div class="section-head">
+        <h2 id="ai-title">AI models</h2>
+        <span class="muted" id="ai-summary"></span>
+      </div>
+      <p class="muted note">For the Agent Office's agents: Claude, Gemini and GPT through your GitHub Copilot licence. The API keys are the fallback, used when Copilot cannot be.</p>
+      <div id="ai-connections" class="connections"></div>
+    </section>
   </div>
 </main>
 <!-- tool tabs: each tool in its own frame, loaded when its tab is first opened and kept while you switch -->

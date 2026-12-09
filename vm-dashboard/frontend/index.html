@@ -6,6 +6,8 @@
     <meta name="color-scheme" content="light dark" />
     <script>try{var t=JSON.parse(localStorage.getItem("theme"));if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect x='1' y='2' width='14' height='10' rx='2' fill='%232f6fbf'/><rect x='5' y='13' width='6' height='2' rx='1' fill='%23888'/></svg>" />
+    <!-- opened on its own (not in UltraCU's VM Dashboard tab): go to that tab, at the same page (#/vm/x -> /#vm/vm/x) -->
+    <script>if(window.top===window.self)location.replace("/#vm"+(location.hash.length>2&&location.hash.indexOf("#/")===0?location.hash.slice(1):""))</script>
     <title>VM Dashboard</title>
   </head>
   <body>

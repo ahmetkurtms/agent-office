@@ -23,8 +23,14 @@
     return data;
   }
 
-  /* ---------- old dashboard links (http://127.0.0.1:8000/#/vm/...) now live under /vm/ ---------- */
-  if (location.hash.startsWith('#/')) { location.replace('/vm/' + location.hash); return; }
+  /* ---------- addresses: #<tab>, and for the VM Dashboard #vm/<its page> (its own #/<page>, e.g. #vm/vm/<cluster>/<node>) ---------- */
+  // /vm/ and /sync/ opened on their own come here too, at the same page; old dashboard links (/#/vm/...) as well
+  if (location.hash.startsWith('#/')) history.replaceState(null, '', '#vm' + (location.hash.length > 2 ? location.hash.slice(1) : ''));
+  const route = () => {
+    const h = location.hash.slice(1), i = h.indexOf('/');
+    return { tab:i < 0 ? h : h.slice(0, i), page:i < 0 ? '' : h.slice(i) }; // page: "/vm/x/y", the VM Dashboard's "#/vm/x/y"
+  };
+  const vmHash = page => '#' + (page || '/');
 
   /* ---------- which tools may open ---------- */
   const TABS = ['home', 'vm', 'sync', 'office'];
@@ -49,7 +55,7 @@
 
   /* ---------- tabs ---------- */
   function showTab() {
-    const tab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'home';
+    const r = route(), tab = TABS.includes(r.tab) ? r.tab : 'home';
     const open = isOpen(tab);
     document.querySelectorAll('.tab').forEach(a => {
       const on = a.dataset.tab === tab;
@@ -59,7 +65,16 @@
     document.querySelectorAll('.panel[data-panel]').forEach(p => {
       const on = p.dataset.panel === tab && open;
       p.hidden = !on;
-      if (on && p.dataset.src && !p.firstElementChild) p.append(el('iframe', { src:p.dataset.src, title:p.dataset.title }));
+      if (!on || !p.dataset.src) return;
+      const frame = p.firstElementChild;
+      if (!frame) p.append(frameFor(p, tab === 'vm' && r.page ? p.dataset.src + vmHash(r.page) : p.dataset.src));
+      else if (tab === 'vm') {
+        try {
+          const win = frame.contentWindow;
+          if (r.page && win.location.hash !== vmHash(r.page)) win.location.hash = vmHash(r.page); // a link to one of its pages
+          else if (!r.page && win.location.hash.length > 2) history.replaceState(null, '', '#vm' + win.location.hash.slice(1)); // back to the tab: show where it is
+        } catch {}
+      }
     });
     $('panel-locked').hidden = open;
     if (!open) renderLocked(tab);
@@ -67,11 +82,27 @@
     document.title = panel && panel.dataset.title ? 'UltraCU · ' + panel.dataset.title : 'UltraCU';
     if (tab === 'home') refreshHome();
   }
+  /** A tool's frame. The VM Dashboard's page is kept in the address (#vm/...), so a reload or a bookmark opens it again. */
+  function frameFor(panel, src) {
+    const frame = el('iframe', { src, title:panel.dataset.title });
+    if (panel.dataset.panel === 'vm') frame.addEventListener('load', () => {
+      let win; try { win = frame.contentWindow; win.location.hash; } catch { return; }
+      const follow = () => {
+        if (route().tab !== 'vm') return;
+        const h = win.location.hash, page = h.startsWith('#/') && h.length > 2 ? h.slice(1) : '';
+        if (location.hash !== '#vm' + page) history.replaceState(null, '', '#vm' + page); // no hashchange here: no loop
+      };
+      win.addEventListener('hashchange', follow);
+      follow();
+    });
+    return frame;
+  }
+
   // a locked tab is checked again when it is opened (the connection may have been fixed in the meantime)
   addEventListener('hashchange', () => {
     showTab();
-    const tab = location.hash.slice(1);
-    if (GATED[tab] && !isOpen(tab)) refreshAccess().then(() => { if (location.hash.slice(1) === tab && isOpen(tab)) showTab(); });
+    const tab = route().tab;
+    if (GATED[tab] && !isOpen(tab)) refreshAccess().then(() => { if (route().tab === tab && isOpen(tab)) showTab(); });
   });
 
   function renderLocked(tab) {
@@ -146,7 +177,13 @@
     try { // demo data until the office has its backend: the agents and rooms it shows
       const d = await (await fetch('/office/demo-data.json', { cache:'no-store' })).json();
       const agents = (d.agents || []).filter(a => a.id !== 'ceo'), rooms = new Set(agents.map(a => a.room));
-      box.replaceChildren(el('span', {}, agents.length + ' agents in ' + rooms.size + ' rooms'), el('span', { className:'muted' }, 'demo data'));
+      const ai = await call('GET', '/api/ai/providers').catch(() => null);
+      const keys = ai ? ['anthropic', 'gemini', 'openai'].filter(k => ai[k].ready).length : 0;
+      const models = !ai ? null
+        : ai.copilot.ready ? el('span', { className:'dot', style:'--c:var(--healthy)' }, 'Models: Copilot' + (keys ? ' + ' + keys + ' API key' + (keys > 1 ? 's' : '') : ''))
+        : keys ? el('span', { className:'dot', style:'--c:var(--healthy)' }, 'Models: ' + keys + ' API key' + (keys > 1 ? 's' : ''))
+        : el('span', { className:'dot', style:'--c:var(--warning)' }, 'Connect a model below');
+      box.replaceChildren(el('span', {}, agents.length + ' agents in ' + rooms.size + ' rooms'), models, el('span', { className:'muted' }, 'demo data'));
     } catch {
       box.replaceChildren(el('span', { className:'muted' }, 'Not available'));
     }
@@ -176,7 +213,16 @@
     { id:'codebase', name:'Codebase', use:'Test Case Sync: the test cases on the branch, read from Azure DevOps with its token above.',
       fields:[ { name:'repo', label:'Repository' }, { name:'branch', label:'Branch' }, { name:'path', label:'Test folder' } ] },
   ];
-  let state = { navify:null, creds:null, offline:false };
+  // The Agent Office's models (shown under "AI models"): GitHub Copilot has its own card (githubCard), the keys these
+  const AI_SERVICES = [
+    { id:'anthropic', name:'Anthropic (Claude)', use:'Fallback for Claude models, when Copilot cannot be used.',
+      fields:[ { name:'secret', label:'API key', secret:true, help:'Anthropic Console › API keys (sk-ant-…).' } ] },
+    { id:'gemini', name:'Google (Gemini)', use:'Fallback for Gemini models, when Copilot cannot be used.',
+      fields:[ { name:'secret', label:'API key', secret:true, help:'Google AI Studio › Get API key.' } ] },
+    { id:'openai', name:'OpenAI (ChatGPT)', use:'Fallback for GPT models, when Copilot cannot be used.',
+      fields:[ { name:'secret', label:'API key', secret:true, help:'OpenAI Platform › API keys (sk-…).' } ] },
+  ];
+  let state = { navify:null, creds:null, cf:null, gh:null, offline:false };
 
   function field(label, attrs, help) {
     const input = el('input', { autocomplete:'off', ...attrs });
@@ -271,6 +317,7 @@
     if (svc.id === 'codebase') return v.saved_at ? pill('Saved', 'ok') : pill('Defaults');
     if (!v.complete) return v.saved_at ? pill('Incomplete', 'warn') : pill('Not connected');
     if (!check) return pill('Saved', 'warn');
+    if (svc.id === 'retina' && check.state === 'ok' && cfExpired()) return pill('Sign-in expired', 'bad');
     return check.state === 'ok' ? pill('Connected', 'ok') : check.state === 'rejected' ? pill('Refused', 'bad') : pill('Not checked', 'warn');
   }
 
@@ -278,11 +325,56 @@
   function credDetail(svc, v) {
     const val = f => v[f] || (v.defaults && v.defaults[f]) || '';
     if (svc.id === 'azure_devops') return host(val('url')) + ' · ' + val('project');
-    if (svc.id === 'retina') return (v.user && v.secret_set ? v.user : 'CB_AUTH_TOKEN') + ' @ ' + host(val('url')) + (v.cf_token_set ? ' · Cloudflare cookie saved' : '');
-    return val('repo') + '@' + val('branch') + ' ' + val('path') + (v.saved_at ? '' : ' (defaults)');
+    const cf = state.cf;
+    if (svc.id === 'retina') return (v.user && v.secret_set ? v.user : 'CB_AUTH_TOKEN') + ' @ ' + host(val('url'))
+      + (v.cf_token_set ? ' · Cloudflare cookie saved' : cf && cf.in_use && cf.signed_in ? ' · signed in to Cloudflare' + (cf.expires_at ? ' until ' + new Date(cf.expires_at).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' }) : '') : '');
+    if (svc.id === 'codebase') return val('repo') + '@' + val('branch') + ' ' + val('path') + (v.saved_at ? '' : ' (defaults)');
+    return 'API key saved' + (v.check && v.check.checked_at ? ' · checked ' + ago(v.check.checked_at) : '');
   }
   // working: the service accepted it (the codebase has nothing to check: its defaults or saved values will do)
-  const credWorking = (svc, v) => svc.id === 'codebase' ? !!state.creds : !!(v.complete && v.check && v.check.state === 'ok');
+  const cfExpired = () => !!(state.cf && state.cf.in_use && !state.cf.signed_in);
+  const credWorking = (svc, v) => svc.id === 'codebase' ? !!state.creds
+    : !!(v.complete && v.check && v.check.state === 'ok') && !(svc.id === 'retina' && cfExpired());
+
+  /** Retina behind Cloudflare Access: sign in with cloudflared (the browser opens once) instead of pasting the cookie. */
+  function cloudflareBlock(v) {
+    const cf = state.cf;
+    const asked = (v.check && /cloudflare/i.test(v.check.message || '')) || (cf && cf.in_use);
+    if (!cf || v.cf_token_set || !asked) return null;
+    const m = el('span', { className:'conn-msg', role:'status' });
+    const box = el('div', { className:'cf' }, el('div', { className:'cf-head' }, 'Cloudflare Access'));
+    if (!cf.available) {
+      box.append(el('p', { className:'field-help' }, 'Retina is behind Cloudflare. To sign in from here instead of pasting the cookie, install cloudflared once: ',
+        el('code', {}, cf.install), ', then reload this page. Until then, paste the cookie under More options.'));
+      return box;
+    }
+    const signIn = el('button', { className:'btn primary', type:'button' }, cfExpired() ? 'Sign in again' : 'Sign in with Cloudflare');
+    if (cfExpired()) say(m, 'The Cloudflare sign-in has expired.', true);
+    else say(m, 'Opens your browser to sign in to ' + host(cf.app) + ' once; the token is then renewed here by itself.');
+    const follow = async () => { // the sign-in finishes in the browser: follow it until cloudflared has the token
+      for (;;) {
+        const st = await call('GET', '/api/cloudflare/status').catch(() => null);
+        const login = st && st.login;
+        if (!login || login.state !== 'running') {
+          await changed('retina');
+          const mm = document.querySelector('[data-conn="retina"] .cf .conn-msg') || msgOf('retina');
+          if (login && login.state === 'failed') say(mm, login.message, true);
+          else if (login) say(msgOf('retina'), 'Signed in to Cloudflare. Retina was checked again.');
+          return;
+        }
+        say(m, '');
+        m.replaceChildren(login.message || 'Finish signing in in the browser.',
+          login.url ? el('span', {}, ' ', el('a', { href:login.url, target:'_blank', rel:'noopener' }, 'Open the sign-in page')) : '');
+        await new Promise(r => setTimeout(r, 1500));
+      }
+    };
+    signIn.onclick = () => busy([signIn], async () => {
+      try { await call('POST', '/api/cloudflare/login', {}); await follow(); } catch (e) { say(m, e.message, true); }
+    });
+    if (cf.login && cf.login.state === 'running') { signIn.disabled = true; follow(); }
+    box.append(el('div', { className:'conn-actions' }, signIn, m));
+    return box;
+  }
 
   function credCard(svc) {
     const v = state.creds && state.creds[svc.id] || { defaults:{} };
@@ -297,6 +389,7 @@
       inputs[f.name] = input;
       (f.more ? more : main).push(box);
     }
+    if (svc.id === 'retina') { const cf = cloudflareBlock(v); if (cf) main.push(cf); }
     if (more.length) {
       const anySaved = svc.fields.some(f => f.more && v[f.name + '_set']);
       main.push(el('details', { className:'more', open:anySaved }, el('summary', {}, 'More options' + (anySaved ? ' (in use)' : '')), ...more));
@@ -336,16 +429,97 @@
       catch (e) { say(m, e.message, true); }
     });
     remove.onclick = () => busy(buttons, async () => {
-      if (!confirm('Remove the saved ' + svc.name + ' details from this computer?' + (svc.id === 'codebase' ? '' : ' Test Case Sync stays locked until they are entered again.'))) return;
+      if (!confirm('Remove the saved ' + svc.name + ' details from this computer?' + (svc.id === 'azure_devops' || svc.id === 'retina' ? ' Test Case Sync stays locked until they are entered again.' : ''))) return;
       try { await call('DELETE', '/api/credentials/' + svc.id); editing.delete(svc.id); await changed(svc.id); } catch (e) { say(m, e.message, true); }
     });
     Object.values(inputs).forEach(x => { x.onkeydown = e => { if (e.key === 'Enter') save.click(); }; });
     return card(svc.name, svc.use, credPill(svc, v), main, buttons, m);
   }
 
+  /** GitHub Copilot: "Sign in with GitHub" (the GitHub CLI keeps the token), or a fine-grained token pasted here. */
+  function githubCard() {
+    const v = state.creds && state.creds.github || { defaults:{} }, gs = state.gh;
+    const working = !!(v.complete && v.check && v.check.state === 'ok');
+    const p = credPill({ id:'github' }, v);
+    const how = v.secret_set ? 'personal access token' : v.method === 'gh' ? 'signed in with the GitHub CLI' : '';
+    if (working && !editing.has('github')) return compact('github', 'GitHub Copilot', p, (v.login ? '@' + v.login : 'Connected') + (how ? ' · ' + how : ''));
+
+    const signBox = el('div', { className:'cf' }, el('div', { className:'cf-head' }, 'Sign in with GitHub'));
+    if (!gs || !gs.available) {
+      signBox.append(el('p', { className:'field-help' }, 'Uses the GitHub CLI, which keeps the sign-in on this computer. Install it once: ',
+        el('code', {}, gs ? gs.install : 'winget install --id GitHub.cli'), ', then reload this page.'));
+    } else {
+      const sm = el('span', { className:'conn-msg', role:'status' });
+      const signIn = el('button', { className:'btn primary', type:'button' }, v.method === 'gh' ? 'Sign in again' : 'Sign in with GitHub');
+      const codeBox = el('div', { className:'gh-code', hidden:true });
+      say(sm, 'Your browser opens GitHub; you type a one-time code shown here.');
+      const follow = async () => {
+        for (;;) {
+          const st = await call('GET', '/api/github/status').catch(() => null), si = st && st.sign_in;
+          if (!si || si.state !== 'running') {
+            if (si && si.state === 'done') editing.delete('github');
+            await refreshConnections();
+            if (si && si.state === 'failed') say(document.querySelector('[data-conn="github"] .cf .conn-msg') || msgOf('github'), si.message, true);
+            else if (si) say(msgOf('github'), 'Signed in to GitHub. Copilot was checked.');
+            loadOfficeSummary();
+            return;
+          }
+          say(sm, si.message || 'Waiting for GitHub…');
+          if (si.code) {
+            codeBox.hidden = false;
+            const copy = el('button', { className:'btn', type:'button' }, 'Copy');
+            copy.onclick = () => navigator.clipboard && navigator.clipboard.writeText(si.code).then(() => { copy.textContent = 'Copied'; });
+            codeBox.replaceChildren(el('b', { className:'code' }, si.code), copy,
+              el('a', { className:'btn link', href:si.url, target:'_blank', rel:'noopener' }, 'Open ' + si.url.replace('https://', '')));
+          }
+          await new Promise(r => setTimeout(r, 1500));
+        }
+      };
+      signIn.onclick = () => busy([signIn], async () => {
+        try { await call('POST', '/api/github/login', {}); await follow(); } catch (e) { say(sm, e.message, true); }
+      });
+      if (gs.sign_in && gs.sign_in.state === 'running') { signIn.disabled = true; follow(); }
+      signBox.append(codeBox, el('div', { className:'conn-actions' }, signIn, sm));
+    }
+
+    const [tokBox, input] = field('Or a fine-grained personal access token' + (v.secret_set ? ' (saved)' : ''),
+      { type:'password', placeholder:v.secret_set ? '••••••••  leave empty to keep' : 'github_pat_…' },
+      'GitHub › Settings › Developer settings › Fine-grained tokens, with the Copilot Requests permission (Permissions › Account). Classic ghp_ tokens do not work with Copilot.');
+    const m = message(), save = el('button', { className:'btn primary', type:'button' }, 'Save');
+    const recheck = el('button', { className:'btn', type:'button', hidden:!v.complete }, 'Check again');
+    const remove = el('button', { className:'btn link', type:'button', hidden:!v.saved_at }, 'Remove');
+    const buttons = [save, recheck, cancelButton('github', working), remove];
+    if (v.check && v.check.state !== 'ok') say(m, v.check.message, v.check.state === 'rejected');
+    if (state.offline) [input, ...buttons].forEach(x => { x.disabled = true; });
+    const report = view => { const c = view.check; if (c) say(msgOf('github'), c.state === 'ok' ? c.message + '.' : c.message, c.state === 'rejected'); };
+    save.onclick = () => busy(buttons, async () => {
+      if (!input.value) { input.focus(); return; }
+      say(m, 'Checking with GitHub…');
+      try {
+        const view = await call('PUT', '/api/credentials/github', { secret:input.value });
+        if (view.check && view.check.state === 'ok') editing.delete('github');
+        await refreshConnections(); report(view); loadOfficeSummary();
+      } catch (e) { say(m, e.message, true); }
+    });
+    recheck.onclick = () => busy(buttons, async () => {
+      say(m, 'Checking with GitHub…');
+      try { const view = await call('POST', '/api/credentials/github/check', {}); await refreshConnections(); report(view); } catch (e) { say(m, e.message, true); }
+    });
+    remove.onclick = () => busy(buttons, async () => {
+      if (!confirm('Forget the GitHub Copilot connection here? (A GitHub CLI sign-in stays in the GitHub CLI: sign out there with gh auth logout.)')) return;
+      try { await call('DELETE', '/api/credentials/github'); editing.delete('github'); await refreshConnections(); loadOfficeSummary(); } catch (e) { say(m, e.message, true); }
+    });
+    input.onkeydown = e => { if (e.key === 'Enter') save.click(); };
+    return card('GitHub Copilot', 'Agent Office: Claude, Gemini and GPT models through your Copilot licence.', p, [signBox, tokBox], buttons, m);
+  }
+
   function renderConnections() {
     const navify = navifyCard(); navify.dataset.conn = 'navify';
     $('connections').replaceChildren(navify, ...SERVICES.map(s => { const c = credCard(s); c.dataset.conn = s.id; return c; }));
+    const github = githubCard(); github.dataset.conn = 'github';
+    $('ai-connections').replaceChildren(github, ...AI_SERVICES.map(s => { const c = credCard(s); c.dataset.conn = s.id; return c; }));
+    const ready = id => { const v = state.creds && state.creds[id]; return v && v.ready && v.check && v.check.state === 'ok'; };
+    $('ai-summary').textContent = state.offline ? '' : ready('github') ? 'Copilot connected' : ['anthropic', 'gemini', 'openai'].some(ready) ? 'API keys only' : 'Nothing connected';
     $('offline').hidden = !state.offline;
     const c = state.creds || {};
     const done = [state.navify && state.navify.token && state.navify.token.state === 'ok',
@@ -362,8 +536,9 @@
     }
   }
   async function refreshConnections() {
-    const [navify, creds] = await Promise.allSettled([call('GET', '/api/navify/status'), call('GET', '/api/credentials')]);
-    state = { navify:navify.value || null, creds:creds.value || null, offline:creds.status === 'rejected' };
+    const [navify, creds, cf, gh] = await Promise.allSettled([call('GET', '/api/navify/status'), call('GET', '/api/credentials'),
+      call('GET', '/api/cloudflare/status'), call('GET', '/api/github/status')]);
+    state = { navify:navify.value || null, creds:creds.value || null, cf:cf.value || null, gh:gh.value || null, offline:creds.status === 'rejected' };
     renderConnections();
   }
 
