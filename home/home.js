@@ -23,8 +23,14 @@
     return data;
   }
 
-  /* ---------- old dashboard links (http://127.0.0.1:8000/#/vm/...) now live under /vm/ ---------- */
-  if (location.hash.startsWith('#/')) { location.replace('/vm/' + location.hash); return; }
+  /* ---------- addresses: #<tab>, and for the VM Dashboard #vm/<its page> (its own #/<page>, e.g. #vm/vm/<cluster>/<node>) ---------- */
+  // /vm/ and /sync/ opened on their own come here too, at the same page; old dashboard links (/#/vm/...) as well
+  if (location.hash.startsWith('#/')) history.replaceState(null, '', '#vm' + (location.hash.length > 2 ? location.hash.slice(1) : ''));
+  const route = () => {
+    const h = location.hash.slice(1), i = h.indexOf('/');
+    return { tab:i < 0 ? h : h.slice(0, i), page:i < 0 ? '' : h.slice(i) }; // page: "/vm/x/y", the VM Dashboard's "#/vm/x/y"
+  };
+  const vmHash = page => '#' + (page || '/');
 
   /* ---------- which tools may open ---------- */
   const TABS = ['home', 'vm', 'sync', 'office'];
@@ -49,7 +55,7 @@
 
   /* ---------- tabs ---------- */
   function showTab() {
-    const tab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'home';
+    const r = route(), tab = TABS.includes(r.tab) ? r.tab : 'home';
     const open = isOpen(tab);
     document.querySelectorAll('.tab').forEach(a => {
       const on = a.dataset.tab === tab;
@@ -59,7 +65,16 @@
     document.querySelectorAll('.panel[data-panel]').forEach(p => {
       const on = p.dataset.panel === tab && open;
       p.hidden = !on;
-      if (on && p.dataset.src && !p.firstElementChild) p.append(el('iframe', { src:p.dataset.src, title:p.dataset.title }));
+      if (!on || !p.dataset.src) return;
+      const frame = p.firstElementChild;
+      if (!frame) p.append(frameFor(p, tab === 'vm' && r.page ? p.dataset.src + vmHash(r.page) : p.dataset.src));
+      else if (tab === 'vm') {
+        try {
+          const win = frame.contentWindow;
+          if (r.page && win.location.hash !== vmHash(r.page)) win.location.hash = vmHash(r.page); // a link to one of its pages
+          else if (!r.page && win.location.hash.length > 2) history.replaceState(null, '', '#vm' + win.location.hash.slice(1)); // back to the tab: show where it is
+        } catch {}
+      }
     });
     $('panel-locked').hidden = open;
     if (!open) renderLocked(tab);
@@ -67,11 +82,27 @@
     document.title = panel && panel.dataset.title ? 'UltraCU · ' + panel.dataset.title : 'UltraCU';
     if (tab === 'home') refreshHome();
   }
+  /** A tool's frame. The VM Dashboard's page is kept in the address (#vm/...), so a reload or a bookmark opens it again. */
+  function frameFor(panel, src) {
+    const frame = el('iframe', { src, title:panel.dataset.title });
+    if (panel.dataset.panel === 'vm') frame.addEventListener('load', () => {
+      let win; try { win = frame.contentWindow; win.location.hash; } catch { return; }
+      const follow = () => {
+        if (route().tab !== 'vm') return;
+        const h = win.location.hash, page = h.startsWith('#/') && h.length > 2 ? h.slice(1) : '';
+        if (location.hash !== '#vm' + page) history.replaceState(null, '', '#vm' + page); // no hashchange here: no loop
+      };
+      win.addEventListener('hashchange', follow);
+      follow();
+    });
+    return frame;
+  }
+
   // a locked tab is checked again when it is opened (the connection may have been fixed in the meantime)
   addEventListener('hashchange', () => {
     showTab();
-    const tab = location.hash.slice(1);
-    if (GATED[tab] && !isOpen(tab)) refreshAccess().then(() => { if (location.hash.slice(1) === tab && isOpen(tab)) showTab(); });
+    const tab = route().tab;
+    if (GATED[tab] && !isOpen(tab)) refreshAccess().then(() => { if (route().tab === tab && isOpen(tab)) showTab(); });
   });
 
   function renderLocked(tab) {

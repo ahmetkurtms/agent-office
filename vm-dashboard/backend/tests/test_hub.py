@@ -61,6 +61,7 @@ def test_vm_page_needs_navify(api):
     assert api.get("/api/tools").json()["vm"] == {"ready": False, "needs": [{"id": "navify", "name": "Navify", "why": "Not connected"}]}
     page = api.get("/vm/")
     assert "needs its connections" in page.text and 'href="/#home"' in page.text and "dashboard" not in page.text
+    assert 'location.replace("/#vm"' in page.text  # opened on its own: moves into the VM Dashboard tab
     assert api.get("/vm/assets/index-abc123.js").text == "// built"  # only the page is held back
     api.post("/api/navify/token", json={"token": "tok"})
     assert api.get("/api/tools").json()["vm"]["ready"] is True

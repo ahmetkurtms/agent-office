@@ -56,6 +56,7 @@ def test_locked_until_azure_devops_and_retina_work(api, clients):
     assert [n["id"] for n in access["needs"]] == ["azure_devops", "retina"]
     page = api.get("/sync/")
     assert "needs its connections" in page.text and "Azure DevOps" in page.text and 'href="/#home"' in page.text
+    assert 'location.replace("/#sync"' in page.text
 
     answers["retina"] = clients[0].ClientError("RETINA rejected the credentials (HTTP 401)", 401)
     v = api.put("/api/credentials/azure_devops", json={"secret": "pat-1"}).json()
@@ -69,7 +70,7 @@ def test_locked_until_azure_devops_and_retina_work(api, clients):
     v = api.put("/api/credentials/retina", json={"secret": "good"}).json()  # a change clears the old verdict and tries again
     assert v["check"]["state"] == "ok"
     assert api.get("/api/tools").json()["sync"] == {"ready": True, "needs": [], "available": True}
-    assert "<title>Allure" in api.get("/sync/").text
+    assert "<title>Allure" in api.get("/sync/").text and 'location.replace("/#sync")' in api.get("/sync/").text
     assert api.get("/sync", follow_redirects=False).headers["location"] == "/sync/"
     assert all(t[2] == 20 and t[3] == 1 for t in tried)  # a quick single try, so Save answers fast
 

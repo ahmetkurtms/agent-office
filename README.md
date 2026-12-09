@@ -12,7 +12,9 @@ once its connections work.
 | Agent Office | 3D office of the Dev and Test team agents | `office/` |
 
 One server runs everything: the VM Dashboard backend (Python) serves the Home page at `/`, the dashboard at `/vm/`,
-Test Case Sync at `/sync/` (it runs inside the same process) and the Agent Office at `/office/`.
+Test Case Sync at `/sync/` (it runs inside the same process) and the Agent Office at `/office/`. The tools are opened
+in their tabs: `/vm/` or `/sync/` opened on their own move into their tab, at the same page (a VM Dashboard page
+`/vm/#/vm/<cluster>/<node>` becomes `/#vm/vm/<cluster>/<node>`, which a reload or a bookmark keeps).
 
 ## Run
 

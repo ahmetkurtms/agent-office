@@ -101,6 +101,7 @@ DETAIL_ONLY = {"services", "events", "namespaces", "node_info", "fleet_versions"
 
 LOCKED_PAGE = """<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><title>{title}</title>
+<script>if (window.top === window.self) location.replace("/#{tab}" + ("{tab}" === "vm" && location.hash.length > 2 && location.hash.indexOf("#/") === 0 ? location.hash.slice(1) : ""));</script>
 <style>body{{font:15px/1.5 "Segoe UI",system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;margin:0}}
 main{{max-width:520px;padding:24px}} a{{color:#2f6fbf;font-weight:600}}</style></head>
 <body><main><h1>{title} needs its connections</h1><ul>{items}</ul>
@@ -799,7 +800,7 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
         items = "".join(f"<li><b>{html.escape(n['name'])}</b>: {html.escape(n['why'])}</li>" for n in access["needs"])
         if tool == "sync" and not access.get("available", True):
             items = "<li>The test-case-sync folder is missing next to vm-dashboard.</li>"
-        return HTMLResponse(LOCKED_PAGE.format(title=title, items=items), headers=REVALIDATE)
+        return HTMLResponse(LOCKED_PAGE.format(title=title, items=items, tab=tool), headers=REVALIDATE)
 
     def file_in(root: Path, path: str) -> Optional[Path]:
         """root/path when it is a file inside root (no way out with ..), else None."""
