@@ -298,7 +298,8 @@ scene.background = (() => { // peach → cream gradient
 })();
 scene.fog = new THREE.Fog('#f8e4d0', 95, 170);
 
-const camera = new THREE.PerspectiveCamera(26, innerWidth / innerHeight, 1, 400);
+// near plane 4 (the camera never comes closer than 14): far better depth precision, so thin layers such as rugs and shadows do not flicker
+const camera = new THREE.PerspectiveCamera(26, innerWidth / innerHeight, 4, 400);
 const OVERVIEW = { pos:new THREE.Vector3(36.5, 52.5, 65.5), target:new THREE.Vector3(.6, 0, 3.4) };
 camera.position.copy(OVERVIEW.pos);
 function fitView() {
@@ -770,7 +771,7 @@ function buildDesk(g, ez, stand) {
   box(g, .74, .12, .66, '#8d8276', 0, .5, 0, .05);
   box(g, .74, .7, .1, '#8d8276', 0, .92, -.33, .05);
   box(g, .1, .42, .1, '#6f665c', 0, .26, 0, .03);
-  softShadow(g, 2.6, 2.4, 0, .5, .03, .9);
+  softShadow(g, 2.6, 2.4, 0, .5, .05, .9);   // above the rug's top (.1375): the same height flickers
   const screen = canvasTexture(SW, SH);
   const sw = 1.75, sh = sw * SH / SW;
   if (stand) { box(g, .08, 1.4, .08, '#8d8276', 0, .75, ez - .05, .03); box(g, .7, .05, .5, '#8d8276', 0, .12, ez - .05, .02); }
