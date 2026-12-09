@@ -131,10 +131,10 @@ and **Azure DevOps (Test)**, and both are the same script.
 
 | Topic | Decision |
 |---|---|
-| **Office layout** | Two layouts, **Dev office** and **Test office**, with a switch between them. Each office has a desk per area for that team. |
+| **Office layout** | One office: the CEO in the middle, the **Dev team**'s six rooms (one per area) along one long side and the **Test team**'s six along the other. The floor names each room with its team (DEV · RETINA, TEST · RETINA). |
 | **Triggers** | Mixed. Some work starts from the CEO, some agents run on a schedule. The UI should show each agent's trigger. |
 | **Diagram highlights** | Mean nothing. All items are equal. |
-| **Room names** | The Code Coverage area is called **Test Coverage** in the Test office. |
+| **Room names** | The Code Coverage area is called **Test Coverage** on the Test team's side. |
 | **Other tools** | The UltraCU Home has a tab per tool: **VM Dashboard**, **Test Case Sync** (placeholder until the tool is added) and **Agent Office**. The office only shows the agents; VM health lives in the VM Dashboard tab. |
 | **Access** | Retina and Azure DevOps both have APIs. The **Connections** section on the Home page collects the API keys and credentials. |
 

@@ -33,7 +33,6 @@ button{font:inherit;color:inherit;cursor:pointer;border:none;background:none}
 body.embedded .topbar{justify-content:flex-end;background:none;border-bottom:0;backdrop-filter:none;-webkit-backdrop-filter:none;pointer-events:none}
 body.embedded .topbar>*{pointer-events:auto}
 body.embedded .brand .logo,body.embedded #brand{display:none}
-body.embedded .seg{margin-left:0}
 .pill{display:flex;align-items:center;gap:8px;font-size:13px;padding:7px 12px;border-radius:999px;background:rgba(255,255,255,.7);border:1px solid rgba(59,52,44,.08)}
 .pill b{font-family:"Space Grotesk",sans-serif;font-weight:600}
 .pill.conn{color:var(--muted);font-size:12px}
@@ -45,14 +44,6 @@ body.embedded .seg{margin-left:0}
 .btn{padding:7px 12px;font-size:13px;font-weight:500;border-radius:999px;background:rgba(255,255,255,.7);border:1px solid rgba(59,52,44,.08);transition:background .15s}
 .btn:hover{background:#fff}
 
-/* office switch (Dev office / Test office) */
-.seg{display:flex;gap:2px;padding:3px;margin-left:16px;border-radius:999px;background:rgba(255,255,255,.7);border:1px solid rgba(59,52,44,.08)}
-.seg button{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;padding:6px 13px;border-radius:999px;color:#6d6357;transition:background .15s,color .15s}
-.seg button:hover{background:#fff}
-.seg button[aria-pressed="true"]{background:var(--ink);color:#fff7f2}
-.seg .n{min-width:17px;height:17px;padding:0 5px;border-radius:9px;background:var(--coral);color:#fff;font-size:10.5px;font-weight:700;display:grid;place-items:center}
-#scene,#labels{transition:opacity .16s ease}
-.switching #scene,.switching #labels{opacity:0}
 
 /* message feed */
 .feed-box{position:fixed;top:76px;right:16px;bottom:22px;width:var(--side);padding:16px 16px 8px;display:flex;flex-direction:column;z-index:3}
@@ -113,7 +104,7 @@ body.embedded .seg{margin-left:0}
 <div id="labels"></div>
 
 <header class="topbar">
-  <div class="brand"><div class="logo"><i></i></div><b id="brand">Agent Office</b><nav class="seg" id="officeSwitch" aria-label="Office" hidden></nav></div>
+  <div class="brand"><div class="logo"><i></i></div><b id="brand">Agent Office</b></div>
   <div class="pill conn" id="conn" hidden></div>
   <div class="pill"><span class="dot" id="activeDot"></span><b id="active">0</b> working</div>
   <div class="pill"><b id="tokens">0</b> tokens today</div>
@@ -135,18 +126,18 @@ body.embedded .seg{margin-left:0}
 <script type="module">
 /*
  * Agent Office frontend. Open with ?demo=1 to run without a backend.
- * Other URL flags: ?auto=0 (demo: nothing runs until you ask the CEO), ?lite (lighter rendering), #task=... (demo: ask the CEO on load),
- * ?office=<id> (which office to show first; otherwise the last one shown, then the first).
+ * Other URL flags: ?auto=0 (demo: nothing runs until you ask the CEO), ?lite (lighter rendering), #task=... (demo: ask the CEO on load).
  *
  * Backend contract (everything the page calls):
- *   GET  /api/agents          → { settings:{user, brand, offices?, wall_images?, screen_images?}, rooms:[Room], agents:[Agent] }
- *        offices = [{id, name}]: names and order for the office switch (e.g. Dev office / Test office)
+ *   GET  /api/agents          → { settings:{user, brand, teams?, wall_images?, screen_images?}, rooms:[Room], agents:[Agent] }
+ *        teams = [{id, name}]: the teams sharing the office (e.g. Dev team, Test team). With two teams the first team's rooms
+ *          line the back long side, the second's the front long side, in the order of `rooms`, and the CEO sits in the middle.
  *        wall_images / screen_images = ["assets/x.png" | {src, fit?:'contain'|'cover', label?}]
  *        pictures for the wall frames and for sleeping agents' desk screens; label = text shown while the file is missing
- *        Room = { id, name?, office?, theme? }   office: which office the room is in; theme: look and furniture
- *          (e.g. retina, azure-devops, codebase, dashboard, new-feature, code-coverage; default = the room id).
- *          Rooms with an office are shown one office at a time, with a switch in the top bar; the CEO room is in every office.
- *          With no offices at all there is one office and no switch.
+ *        Room = { id, name?, team?, theme? }   team: whose room it is (a room without one joins the first team); theme: look
+ *          and furniture (e.g. retina, azure-devops, codebase, dashboard, new-feature, code-coverage; default = the room id).
+ *          Without teams, rooms are arranged around the CEO room to keep the office compact. (`offices` / `office` are read
+ *          as `teams` / `team`, their earlier names.)
  *        Agent = { id, name, room, trigger?:'ceo'|'schedule'|'event', schedule?, description?, status?:'working'|'sleeping',
  *                  last_summary?, place?:{x, lz?, stand?} }
  *          trigger: what starts the agent (the CEO, a schedule, or an event such as a failed pipeline); schedule: when, in words
@@ -246,6 +237,15 @@ function layoutRooms(rooms) {
   const row = (l, dir) => { let x = -width(l) / 2; l.forEach(o => { Object.assign(o, { cx:x + o.w / 2, cz:dir * (dMid / 2 + HALL + o.d / 2) }); x += o.w + .6; }); };
   row(top, -1); row(bottom, 1);
 }
+// two teams: the first team's rooms in a row along the back long side, the second's along the front, the CEO in the middle
+function layoutTeams(rooms, [back, front]) {
+  const ceo = rooms.find(o => o.id === 'ceo');
+  const width = l => l.reduce((t, o) => t + o.w, 0) + Math.max(0, l.length - 1) * .6;
+  const row = (l, dir) => { let x = -width(l) / 2; l.forEach(o => { Object.assign(o, { cx:x + o.w / 2, cz:dir * (ceo.d / 2 + HALL + o.d / 2) }); x += o.w + .6; }); };
+  Object.assign(ceo, { cx:0, cz:0 });
+  row(rooms.filter(o => o.team === back.id), -1);
+  row(rooms.filter(o => o.team === front.id), 1);
+}
 // agent → desk position: place:{x, lz, stand} from config if given; otherwise 2.4 apart, more than 4 in two rows
 function deskPosition(a, list) {
   if (hasPlace(a)) return { x:a.place.x, lz:a.place.lz, stand:!!a.place.stand };
@@ -257,12 +257,9 @@ function deskPosition(a, list) {
 }
 let ROOMS = [];
 let AGENTS = [];
-let OFFICES = [];      // [{id, name}]; empty = one office, no switch
-let OFFICE = null;     // the office on screen
+let TEAMS = [];        // [{id, name}]; empty = no teams
 const findRoom = id => ROOMS.find(o => o.id === id);
 const findAgent = id => AGENTS.find(a => a.id === id);
-const roomShown = o => !OFFICE || !o?.office || o.office === OFFICE;
-const agentShown = a => !!a && roomShown(findRoom(a.room));
 const agentColor = id => { if (id === 'you') return '#3b342c'; const a = findAgent(id), o = a && findRoom(a.room); return a?.color || o?.wall || o?.rug1 || '#a3978a'; };
 
 /* ---------- data layer: real API or demo ---------- */
@@ -400,21 +397,21 @@ ROOMS = [...new Set(['ceo', ...apiRooms.map(o => o?.id), ...placed.map(a => a.ro
   .filter(id => validRoomId(id) && (id === 'ceo' || placed.some(a => a.room === id)))
   .map(id => {
     const c = apiRooms.find(x => x?.id === id), key = id !== 'ceo' && validRoomId(c?.theme) && c.theme !== 'ceo' ? c.theme : id;
-    const o = { id, key, ...roomTheme(key), office:id !== 'ceo' && validRoomId(c?.office) ? c.office : null };
+    const team = c?.team ?? c?.office;   // office: its earlier name
+    const o = { id, key, ...roomTheme(key), team:id !== 'ceo' && validRoomId(team) ? team : null };
     if (typeof c?.name === 'string') o.name = c.name.slice(0, 40);
     sizeRoom(o, placed); return o;
   });
-// offices: order of settings.offices, then of the rooms; a room without an office joins the first one.
-// Every office is laid out around the same CEO room, so the offices share one base and the switch only hides rooms.
+// teams: order of settings.teams, then of the rooms; a room without a team joins the first one.
 {
-  const cfg = Array.isArray(apiSettings.offices) ? apiSettings.offices : [];
-  const ids = [...new Set([...cfg.map(x => x?.id), ...ROOMS.map(o => o.office)])].filter(id => validRoomId(id) && ROOMS.some(o => o.office === id));
-  OFFICES = ids.map(id => {
+  const cfg = [apiSettings.teams, apiSettings.offices].find(Array.isArray) || [];   // offices: their earlier name
+  const ids = [...new Set([...cfg.map(x => x?.id), ...ROOMS.map(o => o.team)])].filter(id => validRoomId(id) && ROOMS.some(o => o.team === id));
+  TEAMS = ids.map(id => {
     const name = cfg.find(x => x?.id === id)?.name;
-    return { id, name:typeof name === 'string' ? name.slice(0, 30) : nameFromId(id) + ' office' };
+    return { id, name:typeof name === 'string' ? name.slice(0, 30) : nameFromId(id) + ' team' };
   });
-  if (OFFICES.length) ROOMS.forEach(o => { if (o.id !== 'ceo' && !o.office) o.office = OFFICES[0].id; });
-  if (OFFICES.length) OFFICES.forEach(f => layoutRooms(ROOMS.filter(o => o.id === 'ceo' || o.office === f.id)));
+  if (TEAMS.length) ROOMS.forEach(o => { if (o.id !== 'ceo' && !o.team) o.team = TEAMS[0].id; });
+  if (TEAMS.length === 2) layoutTeams(ROOMS, TEAMS);
   else layoutRooms(ROOMS);
 }
 AGENTS = placed.map(a => ({ ...a, ...deskPosition(a, placed) }));
@@ -433,11 +430,15 @@ box(scene, BASE_W + 1.2, .5, BASE_D + 1.2, '#d8c9b1', CENTER.x, -1.55, CENTER.z,
 softShadow(scene, BASE_W * 1.56, BASE_D * 1.61, CENTER.x + 1, CENTER.z + 3, -1.79, .8);
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(400 * BIG, 400 * BIG), new THREE.MeshStandardMaterial({ color:'#ebe2d3', roughness:1 }));
 ground.rotation.x = -Math.PI / 2; ground.position.set(CENTER.x, -1.8, CENTER.z); ground.receiveShadow = true; scene.add(ground);
-OVERVIEW.target.copy(CENTER).add(new THREE.Vector3(.6, 0, 3.4).multiplyScalar(SCALE));
-OVERVIEW.pos.copy(OVERVIEW.target).add(new THREE.Vector3(35.9, 52.5, 62.1).multiplyScalar(SCALE));
+// a long office (two teams side by side) is seen more from the front, so its long sides run across the screen
+const WIDE = BASE_W / BASE_D > 1.6;
+OVERVIEW.target.copy(CENTER).add(new THREE.Vector3(WIDE ? 0 : .6, 0, WIDE ? 1.5 : 3.4).multiplyScalar(SCALE));
+// wide: far enough that the whole width fits beside the message feed (about 3/4 of the window)
+const wideDist = () => (BASE_W / 2) / (Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect * .58);
+OVERVIEW.pos.copy(OVERVIEW.target).add(WIDE ? new THREE.Vector3(5, 47, 58).setLength(wideDist()) : new THREE.Vector3(35.9, 52.5, 62.1).multiplyScalar(SCALE));
 camera.position.copy(OVERVIEW.pos); controls.target.copy(OVERVIEW.target);
 camera.far = 400 * BIG; fitView();
-controls.maxDistance = 100 * BIG;
+controls.maxDistance = Math.max(100 * BIG, OVERVIEW.pos.distanceTo(OVERVIEW.target) * 1.25);   // the overview always fits, with room to zoom out
 BOUNDS.x0 = CENTER.x - BASE_W / 2 + 1; BOUNDS.x1 = CENTER.x + BASE_W / 2 - 1; BOUNDS.z0 = CENTER.z - BASE_D / 2 + 2; BOUNDS.z1 = CENTER.z + BASE_D / 2 - 2;
 scene.fog.near = 95 * BIG; scene.fog.far = 170 * BIG;
 sun.position.copy(CENTER).add(new THREE.Vector3(-22, 40, 24).multiplyScalar(BIG));
@@ -451,8 +452,8 @@ const pickable = [];
 const isAwake = a => a.state && a.state !== 'sleeping' && a.state !== 'done';
 function roomSubtitle(room) {
   if (room.id === 'ceo') return 'You only talk to the CEO';
-  const n = AGENTS.filter(a => a.room === room.id).length, office = OFFICES.find(f => f.id === room.office);
-  return (office ? office.name + ' · ' : '') + n + (n === 1 ? ' agent' : ' agents');
+  const n = AGENTS.filter(a => a.room === room.id).length, team = TEAMS.find(f => f.id === room.team);
+  return (team ? team.name + ' · ' : '') + n + (n === 1 ? ' agent' : ' agents');
 }
 function drawFloorText(room) {
   const { ctx, t } = room.floorTex;
@@ -460,7 +461,9 @@ function drawFloorText(room) {
   ctx.fillStyle = 'rgba(59,52,44,.82)';
   ctx.font = '600 60px "Space Grotesk"';
   ctx.letterSpacing = '4px';
-  ctx.fillText(room.name.toUpperCase(), 8, 68);
+  // both teams have a Retina room and so on: the floor says whose, e.g. DEV · RETINA
+  const team = TEAMS.find(f => f.id === room.team), short = team ? team.name.replace(/\s+team$/i, '') + ' · ' : '';
+  ctx.fillText(fitText(ctx, (short + room.name).toUpperCase(), 1000), 8, 68);
   t.needsUpdate = true;
 }
 function floorText(room, g) {
@@ -823,49 +826,8 @@ function updateTop() {
   $('tokens').textContent = kShort(totalTokens());
   Object.assign(boardData, { runs:runsToday, working:n, asleep:AGENTS.length - n, tokens:totalTokens() });
   drawBoard();
-  // working count per office on the switch, so work in the office not on screen is still visible
-  $('officeSwitch').querySelectorAll('button').forEach(b => {
-    const k = AGENTS.filter(a => isAwake(a) && findRoom(a.room)?.office === b.dataset.office).length;
-    const badge = b.querySelector('.n'); badge.textContent = k; badge.hidden = !k;
-    b.title = k ? k + ' working' : '';
-  });
 }
 
-/* ---------- office switch: every office shares the base and the CEO room; switching hides the other office's rooms ---------- */
-const OFFICE_KEY = 'agent-office.office';
-function setOffice(id) {
-  if (!OFFICES.length) return;
-  OFFICE = OFFICES.some(f => f.id === id) ? id : OFFICES[0].id;
-  ROOMS.forEach(o => { o.group.visible = roomShown(o); });
-  AGENTS.forEach(a => { a.group.visible = agentShown(a); if (a.group.visible) refreshScreen(a); });
-  subAgents.forEach(x => { x.group.visible = agentShown(findAgent(x.parent)); });
-  hovered = null; highlightRoom(null);
-  $('officeSwitch').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.office === OFFICE)));
-  try { localStorage.setItem(OFFICE_KEY, OFFICE); } catch { /* storage blocked: the choice is not remembered */ }
-  const url = new URL(location.href); url.searchParams.set('office', OFFICE); history.replaceState(null, '', url);
-  updateTop();
-}
-let switchTimer = null;
-function switchOffice(id) {   // short fade so the rooms do not pop
-  if (id === OFFICE || switchTimer) return;
-  document.body.classList.add('switching');
-  switchTimer = setTimeout(() => { setOffice(id); document.body.classList.remove('switching'); switchTimer = null; }, 170);
-}
-function buildOfficeSwitch() {
-  const nav = $('officeSwitch');
-  nav.hidden = OFFICES.length < 2;
-  OFFICES.forEach(f => {
-    const b = el('button'); b.type = 'button'; b.dataset.office = f.id;
-    const badge = el('span', 'n'); badge.hidden = true;
-    b.append(el('span', null, f.name), badge);
-    b.onclick = () => switchOffice(f.id);
-    nav.append(b);
-  });
-}
-function firstOffice() {
-  let saved = null; try { saved = localStorage.getItem(OFFICE_KEY); } catch { /* no storage */ }
-  return [PARAMS.get('office'), saved].find(id => OFFICES.some(f => f.id === id)) || OFFICES[0]?.id;
-}
 let tokenTimer = null;
 function tokensChanged() {   // batch token updates (they can arrive many times a second)
   if (tokenTimer) return;
@@ -930,14 +892,10 @@ function describeTool(tool, detail) {
 /* ---------- envelope: a message flying from one agent to another ---------- */
 const envelopes = [];
 const envelopeGeo = rounded(.5, .1, .34, .03);
-// an agent in the office that is not on screen sends and receives through a "door" at the back-left corner of the base
-const officeDoor = () => new THREE.Vector3(BB.x0 - 1.5, 2.4, BB.z0 - 1);
 function sendEnvelope(from, to, onArrive = () => {}) {
   if (!from || !to || from === to) { onArrive(); return; }
-  const fs = agentShown(from), ts = agentShown(to);
-  if (!fs && !ts) { onArrive(); return; }
-  const start = fs ? new THREE.Vector3(from.group.position.x, 2.4, from.group.position.z + .4) : officeDoor();
-  const end = ts ? new THREE.Vector3(to.group.position.x, 2.3, to.group.position.z + .2) : officeDoor();
+  const start = new THREE.Vector3(from.group.position.x, 2.4, from.group.position.z + .4);
+  const end = new THREE.Vector3(to.group.position.x, 2.3, to.group.position.z + .2);
   const mid = start.clone().lerp(end, .5); mid.y = 7 + start.distanceTo(end) * .12;
   const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
   const trail = new THREE.Line(new THREE.BufferGeometry().setFromPoints(curve.getPoints(80)), new THREE.LineBasicMaterial({ color:'#ff7a59', transparent:true, opacity:.85 }));
@@ -1052,7 +1010,7 @@ function addSubAgent(a, detail) {
   const i = own.length;
   const g = new THREE.Group();
   g.position.copy(a.group.position).add(new THREE.Vector3(-1.1 + i * 1.1, 0, 2.05));
-  g.scale.setScalar(SUB_SCALE); g.visible = agentShown(a);
+  g.scale.setScalar(SUB_SCALE);
   const cat = createCat({ pattern:a.cat.pattern, kitten:true });
   cat.setState('working'); g.add(cat.group);
   scene.add(g);
@@ -1226,8 +1184,8 @@ const DEMO_ROUTES = [
 ];
 // scheduled and event-driven work that the demo starts by itself, per team
 const DEMO_AUTO = { dev:['bug', 'backlogBug', 'vuln', 'vm', 'requirements', 'feature'], test:['sync', 'pipeline', 'branches', 'precheck', 'ready', 'vuln', 'vm', 'coverage', 'feature'] };
-const onScreenTeam = () => OFFICE === 'test' ? 'test' : 'dev';
-const teamFor = text => /\b(test|testing|qa)\b/i.test(text) ? 'test' : /\b(dev|development|developers?)\b/i.test(text) ? 'dev' : onScreenTeam();
+// a request names its team (test / dev); otherwise it goes to the Dev team
+const teamFor = text => /\b(test|testing|qa)\b/i.test(text) ? 'test' : 'dev';
 const demo = (() => {
   const later = (ms, f) => setTimeout(f, ms);
   const emit = o => handleEvent({ time:new Date().toISOString(), ...o });
@@ -1266,7 +1224,7 @@ const demo = (() => {
       const run_id = 'demo-ceo-' + Date.now();
       emit({ type:'ceo_started', run_id });
       return new Promise(done => later(3000, () => {
-        const key = DEMO_ROUTES.find(([re]) => re.test(text))?.[1] || (onScreenTeam() === 'test' ? 'ready' : 'bug');
+        const key = DEMO_ROUTES.find(([re]) => re.test(text))?.[1] || (teamFor(text) === 'test' ? 'ready' : 'bug');
         const chains = chainsOf(key, teamFor(text));
         if (!chains.length) { emit({ type:'ceo_finished', run_id, status:'ok', duration_s:3, reply:'There is no agent for this in the demo.', assigned:[] }); done(); return; }
         const first = chains.map(c => c[0].agent), names = first.map(id => findAgent(id).name);
@@ -1289,10 +1247,10 @@ const demo = (() => {
       [['test-branch-keeper', 61000], ['dev-vuln-scanner', 88000], ['test-sync-checker', 74000], ['dev-vm-monitor', 23000]]
         .forEach(([id, n]) => emit({ type:'tokens', agent:id, total:n }));
       if (!AUTO) return;
-      // mostly work in the office on screen, now and then in the other one (it shows up as a count on the switch)
+      // scheduled and event-driven work of both teams, now one, now the other
       const tick = () => {
         if (workingAgents().length >= 3) return;
-        const own = onScreenTeam(), team = Math.random() < .85 ? own : own === 'dev' ? 'test' : 'dev';
+        const team = Math.random() < .5 ? 'dev' : 'test';
         const chains = chainsOf(pickOne(DEMO_AUTO[team]), team);
         if (chains.length && chains.every(c => findAgent(c[0].agent).state === 'sleeping')) chains.forEach(c => play(c));
       };
@@ -1330,7 +1288,7 @@ function highlightRoom(id) { selectedRoom = id; ROOMS.forEach(o => { o.floor3d.m
 function pick(e) {
   mouse.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   ray.setFromCamera(mouse, camera);
-  const hits = ray.intersectObjects(pickable.filter(m => m.userData.room ? roomShown(findRoom(m.userData.room)) : agentShown(findAgent(m.userData.agent))), false);
+  const hits = ray.intersectObjects(pickable, false);
   const ah = hits.find(h => h.object.userData.agent);
   if (ah) { const a = findAgent(ah.object.userData.agent); return { agent:a.id, room:a.room }; }
   return hits[0] ? { room:hits[0].object.userData.room } : null;
@@ -1405,7 +1363,7 @@ function updateLabels() {
   AGENTS.forEach(a => {
     const l = getLabel(a);
     const hover = hovered?.agent === a.id;
-    const show = agentShown(a) && (a.state !== 'sleeping' || hover);
+    const show = a.state !== 'sleeping' || hover;
     l.d.style.display = show ? '' : 'none';
     if (!show) return;
     const [cls, text] = labelText(a);
@@ -1489,8 +1447,6 @@ function loop() {
 addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); fitView(); });
 
 /* ---------- start ---------- */
-buildOfficeSwitch();
-setOffice(firstOffice());
 if (DEMO) { setConn('demo', 'Demo · no backend'); demo.start(); }
 else if (!apiAgents.length) {
   setConn('off', 'No server');
