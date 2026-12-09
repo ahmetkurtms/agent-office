@@ -565,6 +565,8 @@ function drawLeds(t) {
   ledTex.t.needsUpdate = true;
 }
 drawLeds(0);
+// two racks in the back-left corner, against the back wall: the side wall's first picture (z -.9) stays in view
+const RACK_CORNER = [-3.35, -2.25];
 function rackRow(g, x, zs, color = '#4a4f53') {
   zs.forEach(z => {
     box(g, .95, 2.3, 1.1, color, x, 1.28, z, .05);
@@ -613,14 +615,14 @@ const THEME_DECOR = {
     plant(g, -4.2, 2.7, .9);
   },
   dev:g => plant(g, -4.2, 2.6),
-  build:g => rackRow(g, -4.35, [-2.4, -1.15]),
+  build:g => rackRow(g, -4.35, RACK_CORNER),
   qa:g => { shelf(g, -3.3, -3.3, 2.4, ['#b9cfb0', '#e7d6a8', '#a9c1d6']); plant(g, 4.2, 2.6); },
   'test-lab':g => plant(g, -4.2, 2.6),
   // workflow areas
   retina:g => { shelf(g, -3.3, -3.3, 2.4, ['#ef8fa2', '#e7d6a8', '#a9c1d6', '#b9cfb0']); plant(g, 4.2, 2.6); },
-  'azure-devops':g => rackRow(g, -4.35, [-2.4, -1.15]),
+  'azure-devops':g => rackRow(g, -4.35, RACK_CORNER),
   codebase:g => shelf(g, 3.3, -3.3, 2.0, ['#a9c1d6', '#cdb8dc', '#b9cfb0', '#8a98d8']),
-  dashboard:g => { rackRow(g, -4.35, [-2.4, -1.15]); plant(g, 4.2, 2.6); },
+  dashboard:g => { rackRow(g, -4.35, RACK_CORNER); plant(g, 4.2, 2.6); },
   'new-feature':g => plant(g, -4.2, 2.6),
   'code-coverage':g => {
     const globe = new THREE.Mesh(new THREE.IcosahedronGeometry(.42, 1), mat('#9fd0c8', { flatShading:true }));
