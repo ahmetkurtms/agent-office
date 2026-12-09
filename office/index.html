@@ -45,9 +45,15 @@ body.embedded .brand .logo,body.embedded #brand{display:none}
 .btn:hover{background:#fff}
 
 
+/* right column: the message feed on top, the agents below */
+.side{position:fixed;top:76px;right:16px;bottom:22px;width:var(--side);display:flex;flex-direction:column;gap:12px;z-index:3}
+.side>.glass{padding:14px 16px 8px;display:flex;flex-direction:column;min-height:0}
+.side h2{font-family:"Space Grotesk",sans-serif;font-size:16px;font-weight:600}
+.box-head{display:flex;align-items:baseline;gap:8px;margin-bottom:6px}
+.box-head small{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+
 /* message feed */
-.feed-box{position:fixed;top:76px;right:16px;bottom:22px;width:var(--side);padding:16px 16px 8px;display:flex;flex-direction:column;z-index:3}
-.feed-box h2{font-family:"Space Grotesk",sans-serif;font-size:16px;font-weight:600;margin-bottom:8px}
+.feed-box{flex:0 0 38%}
 .feed{list-style:none;display:flex;flex-direction:column;overflow:auto;min-height:0}
 .feed li{padding:9px 2px;border-bottom:1px solid rgba(59,52,44,.06);animation:slide .3s ease}
 @keyframes slide{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
@@ -59,6 +65,24 @@ body.embedded .brand .logo,body.embedded #brand{display:none}
 .feed li.error p{color:#b3483e}
 .feed .empty{font-size:12.5px;color:var(--muted);padding:6px 2px;border:none}
 .avatar{width:16px;height:16px;border-radius:50%;display:grid;place-items:center;font-size:9px;font-weight:700;color:#fff;flex:none}
+
+/* agents: who they are, their model, tokens today and what they do now; click one to go to its room */
+.agents-box{flex:1}
+.roster{list-style:none;overflow:auto;min-height:0;margin:0 -6px}
+.roster li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:9px;row-gap:2px;align-items:center;padding:7px 6px;border-radius:10px;cursor:pointer;transition:background .15s}
+.roster li:hover{background:rgba(255,255,255,.65)}
+.roster li .avatar{grid-row:span 2;width:22px;height:22px;font-size:11px}
+.roster .nm{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.roster .doing{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.roster li.working .doing{color:var(--coral-d);font-weight:600}
+.roster li.working .doing::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--coral);margin-right:5px;vertical-align:1px;animation:blink 1s ease-in-out infinite}
+.roster li.done .doing{color:#3f8a55;font-weight:600}
+.roster .model{justify-self:end;font:inherit;font-size:11px;font-weight:600;color:#5b4b9a;background:#ece7f7;border:1px solid rgba(91,75,154,.15);border-radius:7px;padding:2px 4px;max-width:120px}
+.roster .model:disabled{opacity:1;cursor:help}
+.roster .tok{justify-self:end;font-size:11.5px;font-weight:600;color:#6d6357;font-variant-numeric:tabular-nums}
+.roster li.working .tok{color:var(--coral-d)}
+.roster li.team{display:block;cursor:default;padding:10px 6px 2px;font-family:"Space Grotesk",sans-serif;font-size:11px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+.roster li.team:hover{background:none}
 
 /* command bar */
 .command{position:fixed;bottom:22px;left:calc((100% - var(--side) - 16px) / 2);transform:translateX(-50%);width:min(600px,calc(100% - var(--side) - 80px));display:flex;align-items:center;gap:10px;padding:8px 8px 8px 14px;border-radius:20px;z-index:3}
@@ -112,9 +136,15 @@ body.embedded .brand .logo,body.embedded #brand{display:none}
   <button class="btn" id="overview">Overview</button>
 </header>
 
-<aside class="feed-box glass">
-  <h2>Agent messages</h2>
-  <ul class="feed" id="feed"><li class="empty">Messages between you, the CEO and the agents show up here.</li></ul>
+<aside class="side">
+  <section class="feed-box glass">
+    <div class="box-head"><h2>Agent messages</h2></div>
+    <ul class="feed" id="feed"><li class="empty">Messages between you, the CEO and the agents show up here.</li></ul>
+  </section>
+  <section class="agents-box glass">
+    <div class="box-head"><h2>Agents</h2><small id="agentsCount"></small></div>
+    <ul class="roster" id="roster"></ul>
+  </section>
 </aside>
 
 <form class="command glass" id="command" autocomplete="off">
@@ -140,9 +170,12 @@ body.embedded .brand .logo,body.embedded #brand{display:none}
  *          and furniture (e.g. retina, azure-devops, codebase, dashboard, new-feature, code-coverage; default = the room id).
  *          Without teams, rooms are arranged around the CEO room to keep the office compact. (`offices` / `office` are read
  *          as `teams` / `team`, their earlier names.)
- *        Agent = { id, name, room, trigger?:'ceo'|'schedule'|'event', schedule?, description?, status?:'working'|'sleeping',
+ *        Agent = { id, name, room, model?, trigger?:'ceo'|'schedule'|'event', schedule?, description?, status?:'working'|'sleeping',
  *                  last_summary?, place?:{x, lz?, stand?} }
+ *          model: the Claude model it runs on (e.g. claude-sonnet-5-5), shown in the Agents list
  *          trigger: what starts the agent (the CEO, a schedule, or an event such as a failed pipeline); schedule: when, in words
+ *        settings.models = [{id, name}]: the models to name in the Agents list (default: MODELS below). Changing an agent's
+ *          model there is planned; its menu is shown but stays off until the backend can save the choice.
  *   GET  /api/tokens          → { agents:{ <agentId>: <tokens used today> } }
  *   POST /api/ceo  {text}     → 200 when accepted (the result arrives as events)
  *   GET  /api/events?last=30  → Server-Sent Events, the event name is the type:
@@ -1456,9 +1489,60 @@ function updateRoomNames() {
   });
 }
 
+/* ---------- agents list: model, tokens today and what each agent does now ---------- */
+const MODELS = [
+  { id:'claude-opus-5-5', name:'Opus 5.5' },
+  { id:'claude-sonnet-5-5', name:'Sonnet 5.5' },
+  { id:'claude-haiku-5-5', name:'Haiku 5.5' },
+  { id:'claude-fable-5-2', name:'Fable 5.2' },
+];
+const MODEL_LIST = (Array.isArray(apiSettings.models) ? apiSettings.models : MODELS)
+  .filter(m => typeof m?.id === 'string').map(m => ({ id:m.id.slice(0, 60), name:String(m.name || m.id).slice(0, 30) }));
+const MODEL_OFF = 'Changing the model from here is coming: the backend cannot save the choice yet.';
+// what the row says: the label's words while it works; asleep, what starts it
+function rosterDoing(a) {
+  if (a.state === 'sleeping') { const { kind, text } = triggerOf(a); return ['sleeping', 'asleep · ' + (text || TRIGGER_TAG[kind])]; }
+  return labelText(a);
+}
+const rosterRows = new Map();   // agent id -> { li, doing, tok, text, tokText, cls }
+function buildRoster() {
+  const ul = $('roster'); let team = null;
+  AGENTS.forEach(a => {
+    const room = findRoom(a.room), t = room?.team ?? null;
+    if (t && t !== team) { team = t; ul.append(el('li', 'team', TEAMS.find(f => f.id === t)?.name || nameFromId(t))); }
+    const li = el('li'); li.title = [a.name + ' · ' + (room?.name || a.room), a.description].filter(Boolean).join('\n');
+    const model = el('select', 'model'); model.disabled = true; model.title = MODEL_OFF;
+    model.setAttribute('aria-label', 'Model of ' + a.name);
+    const known = MODEL_LIST.find(m => m.id === a.model);
+    if (!a.model) model.append(new Option('Default model', ''));
+    else if (!known) model.append(new Option(String(a.model).slice(0, 30), a.model));
+    MODEL_LIST.forEach(m => model.append(new Option(m.name, m.id)));
+    model.value = a.model || '';
+    model.addEventListener('click', e => e.stopPropagation());   // once it can be changed: choosing is not a click on the row
+    const doing = el('div', 'doing'), tok = el('div', 'tok');
+    li.append(avatar(a.id), el('div', 'nm', a.name), model, doing, tok);
+    li.onclick = () => { if (room) { highlightRoom(room.id); goToRoom(room); } };
+    ul.append(li);
+    rosterRows.set(a.id, { li, doing, tok, text:'', tokText:'', cls:'' });
+  });
+}
+function updateRoster() {
+  AGENTS.forEach(a => {
+    const r = rosterRows.get(a.id); if (!r) return;
+    const [cls, text] = rosterDoing(a);
+    if (r.cls !== cls) { r.li.className = cls; r.cls = cls; }
+    if (r.text !== text) { r.doing.textContent = text; r.doing.title = text; r.text = text; }
+    const tokText = tokensOf(a.id) ? kShort(tokensOf(a.id)) + ' tokens' : '—';
+    if (r.tokText !== tokText) { r.tok.textContent = tokText; r.tokText = tokText; }
+  });
+  const n = workingAgents().length;
+  $('agentsCount').textContent = AGENTS.length + (n ? ' · ' + n + ' working' : '');
+}
+buildRoster();
+
 /* ---------- render loop ---------- */
 const clock = new THREE.Clock();
-let ledT = 0;
+let ledT = 0, rosterT = -1;
 function animateAgent(a, t, dt) {
   const asleep = a.state === 'sleeping' || a.state === 'queued';
   a.cat.setState(asleep ? 'sleeping' : a.state);
@@ -1484,6 +1568,7 @@ function loop() {
   renderer.render(scene, camera);
   updateLabels();
   updateRoomNames();
+  if (t - rosterT > .5) { rosterT = t; updateRoster(); }
   requestAnimationFrame(loop);
 }
 addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); fitView(); });

@@ -1,7 +1,9 @@
-"""FastAPI app: JSON API under /api, the Home page at /, the built React UI at /vm/ and the Agent Office at /office/."""
+"""FastAPI app: JSON API under /api, the Home page at /, the built React UI at /vm/, Test Case Sync at /sync/ and the
+Agent Office at /office/."""
 
 from __future__ import annotations
 
+import html
 import logging
 import threading
 from contextlib import asynccontextmanager
@@ -11,12 +13,13 @@ from typing import Optional
 from urllib.parse import urlparse
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 
 from .config import (DATA_DIR, FRONTEND_DIST, HOME_DIR, OFFICE_DIR, Settings, config_file_path, load_settings,
                      save_config_values)
-from .credentials import FILE_NAME as CREDENTIALS_FILE, CredentialIn, Credentials, CredentialView, Service
+from .credentials import FILE_NAME as CREDENTIALS_FILE, NAMES as SERVICE_NAMES, CredentialIn, Credentials, Service
 from .kubeconfigs import (MAX_BYTES, KubeconfigCheck, forget_names, forget_source, inspect_kubeconfig, load_names,
                           replace_kubeconfig, save_kubeconfig)
 from .models import ClusterSnapshot
@@ -26,6 +29,7 @@ from .podlogs import MAX_TAIL_LINES, TAIL_LINES, LogsError, ReadLogs, read_logs 
 from .renewal import Renewer
 from .scheduler import Monitor
 from .store import Store
+from .sync_tool import SyncTool
 from .recommendations import Catalog, VMContext, count_all, recommend
 from .vms import (NO_NODE, VMDetail, add_drift, add_key_versions, add_version_spread, fleet_digests,
                   fleet_key_versions, fleet_spread, fleet_versions, vms_of)
@@ -92,6 +96,15 @@ EDITABLE = list(SettingsIn.model_fields)
 DETAIL_ONLY = {"services", "events", "namespaces", "node_info", "fleet_versions", "fleet_digests", "version_spread",
                "recommendations", "recommendations_error", "partial_errors", "duration_ms", "shared_cluster",
                "can_delete_evicted"}
+
+
+LOCKED_PAGE = """<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><title>{title}</title>
+<style>body{{font:15px/1.5 "Segoe UI",system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;margin:0}}
+main{{max-width:520px;padding:24px}} a{{color:#2f6fbf;font-weight:600}}</style></head>
+<body><main><h1>{title} needs its connections</h1><ul>{items}</ul>
+<p><a href="/#home" target="_top">Connect them on the Home page</a>: they are saved on this computer and used by every tool.</p>
+</main></body></html>"""
 
 
 def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True, demo: bool = False,
@@ -168,6 +181,10 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
     catalog = Catalog(settings.recommendations_file)
     # the tools' credentials from the Home page, next to the history database (in memory for a test database)
     credentials = Credentials(None if settings.db_path == ":memory:" else Path(settings.db_path).parent / CREDENTIALS_FILE)
+    # Test Case Sync (/sync/) runs in this process with those credentials, and is given them again when they change
+    sync_tool = SyncTool(credentials)
+    credentials.on_change = lambda service: sync_tool.apply()
+    app.state.sync_tool = sync_tool
     delete_lock = threading.Lock()  # one pod deletion request at a time
 
     def add_recommendations(vm: VMDetail) -> None:
@@ -532,23 +549,61 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
             raise HTTPException(415, "Send the credentials as JSON.")
 
     @app.get("/api/credentials")
-    def get_credentials() -> dict[str, CredentialView]:
-        """Which tools have credentials saved: address and user name, and only whether a secret is saved."""
+    def get_credentials() -> dict[str, dict]:
+        """Each service's saved addresses and names, its defaults, whether each secret is saved (never the secret),
+        and what the service said when it was last tried (check)."""
         return credentials.views()
 
     @app.put("/api/credentials/{service}")
-    def put_credentials(service: Service, body: CredentialIn, request: Request) -> CredentialView:
+    def put_credentials(service: Service, body: CredentialIn, request: Request) -> dict:
+        """Saves, then tries the connection once (Azure DevOps, Retina): the answer says whether it was accepted."""
         _credentials_guard(request)
         try:
-            return credentials.set(service, body)
+            credentials.set(service, body)
         except ValueError as e:
             raise HTTPException(400, str(e))
+        sync_tool.check(service)
+        return credentials.views()[service]
+
+    @app.post("/api/credentials/{service}/check")
+    def check_credentials(service: Service, request: Request) -> dict:
+        """Tries the saved connection again (e.g. after the VPN is back, or to see whether a token still works)."""
+        _credentials_guard(request)
+        sync_tool.check(service)
+        return credentials.views()[service]
 
     @app.delete("/api/credentials/{service}")
     def delete_credentials(service: Service, request: Request) -> dict:
         _credentials_guard(request)
         credentials.forget(service)
         return {"deleted": service}
+
+    # ---- which tools may be opened: each needs its connections first (the Home page locks the others' tabs)
+    def tool_access() -> dict:
+        vm_needs: list[dict] = []
+        if not demo and local_only:  # demo data needs no Navify; elsewhere the token cannot be pasted at all
+            token = navify.token_status()
+            if token.state == "none":
+                vm_needs.append({"id": "navify", "name": "Navify", "why": "Not connected"})
+            elif token.state == "expired":
+                vm_needs.append({"id": "navify", "name": "Navify", "why": token.message or "The token has expired"})
+        sync_needs: list[dict] = []
+        views = credentials.views()
+        for service in ("azure_devops", "retina"):
+            v = views[service]
+            if not v["complete"]:
+                sync_needs.append({"id": service, "name": SERVICE_NAMES[service], "why": "Not connected"})
+            elif not v["ready"]:
+                sync_needs.append({"id": service, "name": SERVICE_NAMES[service], "why": v["check"]["message"]})
+        return {
+            "vm": {"ready": not vm_needs, "needs": vm_needs},
+            "sync": {"ready": sync_tool.available and not sync_needs, "needs": sync_needs,
+                     "available": sync_tool.available},
+        }
+
+    @app.get("/api/tools")
+    def tools() -> dict:
+        return tool_access()
 
     def add_edge(edge_id: str, name: str, saved=lambda: None) -> dict:
         """Downloads one edge's kubeconfig from Navify (slow), saves it named after the edge and checks it.
@@ -681,9 +736,20 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
             return {"checked": 1}
         return {"checked": len(monitor.run_all())}
 
-    # ---- pages: the Home page at /, the VM Dashboard at /vm/, the Agent Office at /office/
+    # ---- pages: the Home page at /, the VM Dashboard at /vm/, Test Case Sync at /sync/, the Agent Office at /office/
     # pages and their scripts are checked for a new version on every load (cheap with the ETag), so an update shows at once
     REVALIDATE = {"Cache-Control": "no-cache"}
+
+    def locked(tool: str) -> Optional[HTMLResponse]:
+        """A tool's page asks for its connections on the Home page until they are there (also when opened directly)."""
+        access = tool_access()[tool]
+        if access["ready"]:
+            return None
+        title = {"vm": "VM Dashboard", "sync": "Test Case Sync"}[tool]
+        items = "".join(f"<li><b>{html.escape(n['name'])}</b>: {html.escape(n['why'])}</li>" for n in access["needs"])
+        if tool == "sync" and not access.get("available", True):
+            items = "<li>The test-case-sync folder is missing next to vm-dashboard.</li>"
+        return HTMLResponse(LOCKED_PAGE.format(title=title, items=items), headers=REVALIDATE)
 
     def file_in(root: Path, path: str) -> Optional[Path]:
         """root/path when it is a file inside root (no way out with ..), else None."""
@@ -700,9 +766,31 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
             file = file_in(FRONTEND_DIST, path)
             if file and file.parent.name == "assets":  # built scripts and styles: a new build gives them new names
                 return FileResponse(file)
+            if (not file or file.name == "index.html") and (page := locked("vm")):
+                return page
             # index.html (for every #/... route too) names the current build's scripts: checked on every load, so a
             # rebuilt UI shows at once instead of an old copy the browser kept
             return FileResponse(file or FRONTEND_DIST / "index.html", headers=REVALIDATE)
+
+    @app.get("/sync", include_in_schema=False)
+    def sync_root():
+        return RedirectResponse("/sync/")  # its page asks for api/... relative to /sync/
+
+    @app.api_route("/sync/{path:path}", methods=["GET", "POST"], include_in_schema=False)
+    async def sync(path: str, request: Request):
+        if not sync_tool.available:
+            if page := locked("sync"):
+                return page
+            raise HTTPException(404)
+        if path in ("", "index.html") and (page := locked("sync")):
+            return page
+        target = "/" + path + (f"?{request.url.query}" if request.url.query else "")
+        body = await request.body() if request.method == "POST" else b""
+        # a scan reads many runs and can take minutes: in a worker thread, so the rest of the app stays responsive
+        reply = await run_in_threadpool(sync_tool.handle, request.method, target,
+                                        request.headers.get("content-type", ""), body)
+        return Response(reply.body, status_code=reply.status, media_type=reply.content_type,
+                        headers={"Cache-Control": "no-store", **reply.headers})
 
     @app.get("/office", include_in_schema=False)
     def office_root():
