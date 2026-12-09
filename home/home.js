@@ -33,7 +33,7 @@
   const vmHash = page => '#' + (page || '/');
 
   /* ---------- which tools may open ---------- */
-  const TABS = ['home', 'vm', 'sync', 'office', 'settings'];
+  const TABS = ['home', 'vm', 'sync', 'office', 'connections'];
   const GATED = { vm:'VM Dashboard', sync:'Test Case Sync' }; // tab -> name; the others need no connection
   // which connections each gated tool uses: when one changes, the tool's frame is loaded again with it
   const USES = { navify:'vm', azure_devops:'sync', retina:'sync' };
@@ -81,7 +81,7 @@
     if (!open) renderLocked(tab);
     const panel = document.querySelector(`.panel[data-panel="${tab}"]`);
     document.title = panel && panel.dataset.title ? 'UltraCU · ' + panel.dataset.title : 'UltraCU';
-    if (tab === 'home' || tab === 'settings') refreshHome();
+    if (tab === 'home' || tab === 'connections') refreshHome();
   }
   /** A tool's frame. The VM Dashboard's page is kept in the address (#vm/...), so a reload or a bookmark opens it again. */
   function frameFor(panel, src) {
@@ -182,7 +182,7 @@
       const models = !ai ? null
         : ai.copilot.ready ? el('span', { className:'dot', style:'--c:var(--healthy)' }, 'Models: Copilot' + (keys ? ' + ' + keys + ' API key' + (keys > 1 ? 's' : '') : ''))
         : keys ? el('span', { className:'dot', style:'--c:var(--healthy)' }, 'Models: ' + keys + ' API key' + (keys > 1 ? 's' : ''))
-        : el('span', { className:'dot', style:'--c:var(--warning)' }, 'Connect a model in Settings');
+        : el('span', { className:'dot', style:'--c:var(--warning)' }, 'Connect a model under Connections');
       box.replaceChildren(el('span', {}, agents.length + ' agents in ' + rooms.size + ' rooms'), models, el('span', { className:'muted' }, 'demo data'));
     } catch {
       box.replaceChildren(el('span', { className:'muted' }, 'Not available'));
@@ -559,7 +559,7 @@
         ['Easiest: click ', b('Sign in with GitHub'), '. Your browser opens GitHub, and you type the one-time code shown here.'],
         ['That needs the GitHub CLI, installed once with ', code('winget install --id GitHub.cli'), '. Reload this page afterwards.'],
         ['Or create a ', ext('https://github.com/settings/personal-access-tokens/new', 'fine-grained personal access token'), ' with ', b('Permissions › Account › Copilot Requests'), ', and paste it here. Classic ', code('ghp_'), ' tokens do not work with Copilot.'],
-        ['No Copilot licence? Add an Anthropic, Google or OpenAI API key later, in Settings › AI models.'],
+        ['No Copilot licence? Add an Anthropic, Google or OpenAI API key later, under Connections › AI models.'],
       ],
       card:githubCard },
   ];
@@ -578,7 +578,7 @@
     renderConnections();
     $('panel-home').scrollTop = 0;
   }
-  function openSetup(i) { // the guide is on Home: from Settings, go there
+  function openSetup(i) { // the guide is on Home: from Connections, go there
     setup.open = true; setup.step = i == null ? Math.max(0, STEPS.indexOf(requiredLeft()[0])) : i; setup.focus = true;
     if (route().tab !== 'home') location.hash = '#home'; else goStep(setup.step);
   }
@@ -627,8 +627,8 @@
       body = el('div', { className:'setup-guide setup-end' },
         el('h2', {}, left.length ? 'Almost there' : 'You\'re all set'),
         el('p', { className:'setup-why' }, left.length
-          ? 'Still to connect: ' + left.map(s => s.name).join(' and ') + '. The tools that need ' + (left.length > 1 ? 'them' : 'it') + ' stay locked until then; you can come back here any time from the Home page or Settings.'
-          : 'Everything is saved on this computer. To change something later, or when a token expires, go to Settings.'),
+          ? 'Still to connect: ' + left.map(s => s.name).join(' and ') + '. The tools that need ' + (left.length > 1 ? 'them' : 'it') + ' stay locked until then; you can come back here any time from Home or the Connections tab.'
+          : 'Everything is saved on this computer. To change something later, or when a token expires, go to the Connections tab.'),
         el('ul', { className:'setup-list' }, ...rows),
         el('div', { className:'setup-tools' }, tool('vm', 'VM Dashboard'), tool('sync', 'Test Case Sync'), el('a', { className:'btn', href:'#office' }, 'Open Agent Office →')));
       const back = el('button', { className:'btn', type:'button', onclick:() => goStep(STEPS.length - 1) }, '← Back');
@@ -683,8 +683,8 @@
       if (i >= 0) { setup.open = true; setup.step = i; setup.focus = true; }
     }
     wantStep = null;
-    // the guide on Home, or the cards in Settings: one card per connection on the page, so msgOf finds the one shown
-    const guide = setup.open && route().tab !== 'settings';
+    // the guide on Home, or the cards under Connections: one card per connection on the page, so msgOf finds the one shown
+    const guide = setup.open && route().tab !== 'connections';
     document.querySelectorAll('#panel-home [data-main]').forEach(x => { x.hidden = guide; });
     $('setup').hidden = !guide;
     if (guide) {
@@ -720,12 +720,12 @@
 
   let lastHome = 0;
   function refreshHome() {
-    if (Date.now() - lastHome < 2000) { renderConnections(); return; } // Home <-> Settings: the cards move with you
+    if (Date.now() - lastHome < 2000) { renderConnections(); return; } // Home <-> Connections: the cards move with you
     lastHome = Date.now();
     loadVmSummary(); loadOfficeSummary();
     refreshConnections().then(refreshAccess);
   }
-  setInterval(() => { if (!$('panel-home').hidden || !$('panel-settings').hidden) { lastHome = 0; loadVmSummary(); refreshAccess(); } }, 60000);
+  setInterval(() => { if (!$('panel-home').hidden || !$('panel-connections').hidden) { lastHome = 0; loadVmSummary(); refreshAccess(); } }, 60000);
   // which tabs are open is known before the first one is shown (a link straight to #sync must not flash the tool)
   refreshAccess().finally(showTab);
 })();

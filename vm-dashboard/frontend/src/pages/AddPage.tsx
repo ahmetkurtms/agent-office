@@ -15,7 +15,7 @@ interface Props {
   onAdded: () => void; // a kubeconfig was added: reload the overview
 }
 
-const HOME_CONNECTIONS = "/#settings"; // UltraCU Settings, where every tool's connections are entered (target _top: out of the tab's frame)
+const HOME_CONNECTIONS = "/#connections"; // UltraCU's Connections tab, where every tool's connections are entered (target _top: out of the tab's frame)
 const vmHref = (v: AddKubeconfigResult["vms"][number]) => `#/vm/${encodeURIComponent(v.cluster_id)}/${encodeURIComponent(v.node ?? "_")}`;
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const refused = (e: unknown) => e instanceof ApiError && (e.status === 401 || e.status === 403);
@@ -30,7 +30,7 @@ const JOB_TEXT: Record<NavifyJob["state"], string> = {
 
 /**
  * Where VMs are added (the Add VM button, and the first page when there are none yet):
- * 1. the Navify connection, made once in UltraCU Settings (or its setup guide on Home): it is not asked for here,
+ * 1. the Navify connection, made once in UltraCU's Connections tab (or its setup guide on Home): it is not asked for here,
  * 2. pick VMs from its list; their kubeconfigs are fetched in the background.
  * A kubeconfig at hand can be uploaded or pasted instead.
  */
@@ -58,7 +58,7 @@ export function AddPage({ first, onDone, jobs, onJobs, onAdded }: Props) {
     }
   }
 
-  /** Lists the edges with the saved token. A refused one has expired: shown as Expired, to be replaced in Settings. */
+  /** Lists the edges with the saved token. A refused one has expired: shown as Expired, to be replaced under Connections. */
   async function load(): Promise<boolean> {
     setLoading(true);
     setListError(null);
@@ -193,7 +193,7 @@ export function AddPage({ first, onDone, jobs, onJobs, onAdded }: Props) {
               </span>
             )}
             <a className="btn link small" href={HOME_CONNECTIONS} target="_top">
-              Change it in Settings
+              Change it under Connections
             </a>
           </div>
         ) : (
@@ -205,11 +205,11 @@ export function AddPage({ first, onDone, jobs, onJobs, onAdded }: Props) {
               </div>
             )}
             <p className="muted small">
-              The Navify token is entered once in UltraCU Settings, under Connections, and used from there by every tool.
+              The Navify token is entered once in UltraCU's Connections tab, and used from there by every tool.
             </p>
             <div>
               <a className="btn primary" href={HOME_CONNECTIONS} target="_top">
-                {expired ? "Connect a new token in Settings" : "Connect Navify in Settings"}
+                {expired ? "Connect a new token under Connections" : "Connect Navify under Connections"}
               </a>
             </div>
           </div>
@@ -247,7 +247,7 @@ export function AddPage({ first, onDone, jobs, onJobs, onAdded }: Props) {
 
         <div className="step-body">
           {!connected ? (
-            <p className="muted small">{expired ? "Connect a new token in Settings first: Navify's VMs are listed here." : "Connect Navify in Settings first: its VMs are listed here."}</p>
+            <p className="muted small">{expired ? "Connect a new token under Connections first: Navify's VMs are listed here." : "Connect Navify under Connections first: its VMs are listed here."}</p>
           ) : !data ? (
             loading ? (
               <p className="muted small">

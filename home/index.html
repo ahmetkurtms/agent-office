@@ -19,7 +19,7 @@
     <a class="tab" href="#sync" data-tab="sync">Test Case Sync</a>
     <a class="tab" href="#office" data-tab="office">Agent Office</a>
   </nav>
-  <a class="tab tab-settings" href="#settings" data-tab="settings" aria-label="Settings: connections and AI models">Settings</a>
+  <a class="tab tab-connections" href="#connections" data-tab="connections" aria-label="Connections: tool accounts and AI models">Connections</a>
 </header>
 
 <main id="panel-home" class="panel" data-panel="home">
@@ -28,7 +28,7 @@
     <section id="setup" class="setup" aria-label="Setup" hidden></section>
     <section class="intro" data-main>
       <h1>Team tools</h1>
-      <p>Every tool has its own tab. Your accounts are connected once, in <a class="inline-link" href="#settings">Settings</a>: each tool uses them from there, and opens once its connections work.</p>
+      <p>Every tool has its own tab. Your accounts are connected once, under <a class="inline-link" href="#connections">Connections</a>: each tool uses them from there, and opens once its connections work.</p>
     </section>
     <div id="setup-banner" class="setup-banner" data-main hidden></div>
 
@@ -57,17 +57,17 @@
     </section>
   </div>
 </main>
-<!-- Settings: every tool's connections and the Agent Office's models (the first time, the guide on Home asks for them one by one) -->
-<main id="panel-settings" class="panel" data-panel="settings" data-title="Settings" hidden>
+<!-- Connections: every tool's accounts and the Agent Office's models (the first time, the guide on Home asks for them one by one) -->
+<main id="panel-connections" class="panel" data-panel="connections" data-title="Connections" hidden>
   <div class="page">
     <section class="intro">
-      <h1>Settings</h1>
-      <p>Your connections, saved on this computer only and used from here by every tool.</p>
+      <h1>Connections</h1>
+      <p>Your accounts and AI models, saved on this computer only and used from here by every tool.</p>
     </section>
 
     <section aria-labelledby="conn-title">
       <div class="section-head">
-        <h2 id="conn-title">Connections</h2>
+        <h2 id="conn-title">Tool accounts</h2>
         <span class="muted" id="conn-summary"></span>
         <button class="btn link head-link" type="button" id="setup-open">Open the step-by-step guide</button>
       </div>
