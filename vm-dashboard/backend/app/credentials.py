@@ -4,7 +4,9 @@ They stay on this computer, in data/credentials.json next to the history databas
 are never sent back to the browser: the API only says whether each one is saved. The Navify token is not here: it has
 its own file and endpoints (see navify.py), which the Home page uses as well.
 
-Test Case Sync (sync_tool.py) reads them from here, so it never asks for them itself. Each service lists its fields
+Test Case Sync (sync_tool.py) reads them from here, so it never asks for them itself. So will the Agent Office's agents
+(ai_access.py): GitHub Copilot (Claude, Gemini, GPT through the user's Copilot licence), with Anthropic, Google and
+OpenAI API keys as the fallback. Each service lists its fields
 in SPEC: an address or name with a default (the team's own Azure DevOps and Retina), and the secrets. When a secret is
 saved the backend tries it once with the service and keeps the outcome (`check`): a refused one keeps the tool locked.
 """
@@ -25,9 +27,11 @@ from pydantic import BaseModel, Field
 log = logging.getLogger(__name__)
 
 FILE_NAME = "credentials.json"
-Service = Literal["azure_devops", "retina", "codebase"]
-SERVICES: tuple[str, ...] = ("azure_devops", "retina", "codebase")
-NAMES = {"azure_devops": "Azure DevOps", "retina": "Retina", "codebase": "Codebase"}
+Service = Literal["azure_devops", "retina", "codebase", "github", "anthropic", "gemini", "openai"]
+SERVICES: tuple[str, ...] = ("azure_devops", "retina", "codebase", "github", "anthropic", "gemini", "openai")
+NAMES = {"azure_devops": "Azure DevOps", "retina": "Retina", "codebase": "Codebase", "github": "GitHub Copilot",
+         "anthropic": "Anthropic (Claude)", "gemini": "Google (Gemini)", "openai": "OpenAI (ChatGPT)"}
+AI_KEYS = ("anthropic", "gemini", "openai")
 
 # field -> (kind, default). kind: url (http/https address), text, or secret (write-only).
 SPEC: dict[str, dict[str, tuple[str, Optional[str]]]] = {
@@ -42,12 +46,26 @@ SPEC: dict[str, dict[str, tuple[str, Optional[str]]]] = {
         "secret": ("secret", None),  # the user's password
         "token": ("secret", None),  # or CB_AUTH_TOKEN: base64 of user:password, instead of the two above
         "cf_token": ("secret", None),  # CF_Authorization cookie, when Retina is behind Cloudflare Access
+        # "cloudflared": signed in to Cloudflare Access with cloudflared (cfaccess.py), which gives the token from then
+        # on. Set by the backend after that sign-in, never by the form; a pasted cf_token wins over it.
+        "cf_mode": ("text", None),
     },
     "codebase": {  # read from Azure DevOps with its token: nothing secret of its own
         "repo": ("text", "nxa-test-automation"),
         "branch": ("text", "main"),
         "path": ("text", "/test/E2E"),
     },
+    # The Agent Office's models. GitHub Copilot: signed in with the GitHub CLI (method "gh": gh keeps the token, nothing
+    # secret here) or a fine-grained personal access token with the Copilot Requests permission (secret).
+    "github": {
+        "secret": ("secret", None),
+        "method": ("text", None),  # "gh" after "Sign in with GitHub"; set by the backend, never by the form
+        "login": ("text", None),  # the GitHub user name, as GitHub reported it; set by the backend
+    },
+    # API keys, used when Copilot cannot be (fallback)
+    "anthropic": {"secret": ("secret", None)},
+    "gemini": {"secret": ("secret", None)},
+    "openai": {"secret": ("secret", None)},
 }
 
 CheckState = Literal["ok", "rejected", "unreachable"]
@@ -169,6 +187,21 @@ class Credentials:
         self.on_change(service)
         return view
 
+    def set_field(self, service: str, name: str, value: Optional[str]) -> None:
+        """For the backend's own fields (retina cf_mode): no form, no check reset."""
+        with self._lock:
+            entry = dict(self._data.get(service, {}))
+            if value is None:
+                entry.pop(name, None)
+            else:
+                entry[name] = value
+            if entry.get(name) == (self._data.get(service) or {}).get(name):
+                return
+            entry.setdefault("saved_at", _now())
+            self._data[service] = entry
+            self._save()
+        self.on_change(service)
+
     def forget(self, service: str) -> None:
         with self._lock:
             if self._data.pop(service, None) is None:
@@ -220,4 +253,8 @@ def _complete(service: str, entry: dict) -> bool:
         return bool(entry.get("secret"))
     if service == "retina":
         return bool(entry.get("user") and entry.get("secret")) or bool(entry.get("token"))
+    if service == "github":
+        return bool(entry.get("secret")) or entry.get("method") == "gh"
+    if service in AI_KEYS:
+        return bool(entry.get("secret"))
     return True  # codebase: its defaults will do

@@ -6,6 +6,9 @@ codebase, and is given them again whenever they change. The same package still r
 
 The Home page's Save tries a new Azure DevOps or Retina secret once, with the sync tool's own clients, so a typo
 shows there and not later inside the tool.
+
+Retina is behind Cloudflare Access: the token for it is a pasted CF_Authorization cookie, or (once the user signed in
+with "Sign in with Cloudflare" on Home) asked from cloudflared whenever needed, and renewed before it runs out.
 """
 
 from __future__ import annotations
@@ -17,6 +20,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Optional
 
+from .cfaccess import INSTALL, CloudflareAccess, app_of
 from .config import HUB_ROOT
 from .credentials import CheckState, Credentials
 
@@ -38,8 +42,10 @@ def _load(folder: Path) -> Optional[tuple[ModuleType, ModuleType]]:
 
 
 class SyncTool:
-    def __init__(self, credentials: Credentials, folder: Path = SYNC_DIR):
+    def __init__(self, credentials: Credentials, folder: Path = SYNC_DIR, cloudflare: Optional[CloudflareAccess] = None):
         self.credentials = credentials
+        self.cloudflare = cloudflare or CloudflareAccess()
+        self._cf_given = ""  # the Cloudflare token the sync tool has now
         modules = None
         try:
             modules = _load(folder)
@@ -57,11 +63,66 @@ class SyncTool:
         if not self.available:
             return
         azdo, retina, code = (self.credentials.resolved(s) for s in ("azure_devops", "retina", "codebase"))
+        self._cf_given = self._cf_token(retina)
         self.service.set_connections(
             azdo_org=azdo["url"], azdo_project=azdo["project"], azdo_pat=azdo["secret"] or "",
-            retina_api=retina["url"], retina_auth=self._retina_auth(retina), cf_access_token=retina["cf_token"] or "",
+            retina_api=retina["url"], retina_auth=self._retina_auth(retina), cf_access_token=self._cf_given,
             code_repo=code["repo"], code_branch=code["branch"], code_path=code["path"],
         )
+
+    # ---- Cloudflare Access in front of Retina
+
+    def _cf_token(self, retina: dict) -> str:
+        """A pasted cookie, else cloudflared's token once the user signed in with it, else none."""
+        if retina["cf_token"]:
+            return retina["cf_token"]
+        if retina["cf_mode"] == "cloudflared":
+            return self.cloudflare.token(app_of(retina["url"])) or ""
+        return ""
+
+    def _renew_cf(self) -> None:
+        """Before a request: cloudflared's token may have been renewed (or run out) since it was given to the tool."""
+        retina = self.credentials.resolved("retina")
+        if retina["cf_mode"] == "cloudflared" and not retina["cf_token"] and self._cf_token(retina) != self._cf_given:
+            self.apply()
+
+    def cloudflare_need(self) -> Optional[str]:
+        """Why Retina cannot be read now because of Cloudflare (signed in with cloudflared, but no token any more)."""
+        retina = self.credentials.resolved("retina")
+        if retina["cf_mode"] != "cloudflared" or retina["cf_token"] or self._cf_token(retina):
+            return None
+        if not self.cloudflare.exe:
+            return f"cloudflared is no longer installed ({INSTALL})"
+        return "The Cloudflare sign-in has expired: sign in again"
+
+    def cloudflare_status(self) -> dict:
+        retina = self.credentials.resolved("retina")
+        app = app_of(retina["url"])
+        in_use = retina["cf_mode"] == "cloudflared" and not retina["cf_token"]
+        token = self.cloudflare.token(app) if in_use else None
+        return {
+            "available": bool(self.cloudflare.exe),  # cloudflared is installed
+            "install": INSTALL,
+            "app": app,
+            "in_use": in_use,  # Retina's token comes from cloudflared
+            "signed_in": bool(token),
+            "expires_at": self.cloudflare.expires_at(app) if token else None,
+            "login": self.cloudflare.login_status(),
+        }
+
+    def cloudflare_login(self) -> dict:
+        """Opens the browser to sign in to Cloudflare Access for Retina; when done, Retina is tried again."""
+        app = app_of(self.credentials.resolved("retina")["url"])
+        if not app:
+            raise ValueError("Save Retina's API address first.")
+
+        def signed_in() -> None:
+            self.credentials.set_field("retina", "cf_mode", "cloudflared")
+            self.apply()
+            self.check("retina")
+
+        self.cloudflare.start_login(app, signed_in)
+        return self.cloudflare_status()
 
     def _retina_auth(self, retina: dict) -> Optional[str]:
         return self.clients.RetinaClient.auth_from(retina["user"] or "", retina["secret"] or "", retina["token"] or "")
@@ -79,7 +140,7 @@ class SyncTool:
                 client = self.clients.AzureDevOpsClient(values["url"], values["project"], values["secret"])
             else:
                 client = self.clients.RetinaClient(values["url"], self._retina_auth(values), self.settings.ca_bundle,
-                                                   cf_access_token=values["cf_token"] or "")
+                                                   cf_access_token=self._cf_token(values))
             client.verify(timeout=CHECK_TIMEOUT, attempts=1)
             outcome: tuple[CheckState, str] = ("ok", "Connected")
         except self.clients.ClientError as e:
@@ -94,4 +155,5 @@ class SyncTool:
 
     def handle(self, method: str, path: str, content_type: str = "", body: bytes = b""):
         """path: below /sync, with its query ("/api/config?x=1"). Returns the package's Reply."""
+        self._renew_cf()
         return self.server.dispatch(self.service, self.settings, method, path, content_type, body)

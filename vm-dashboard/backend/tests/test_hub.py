@@ -69,7 +69,7 @@ def test_vm_page_needs_navify(api):
 
 def test_credentials_saved_but_secret_never_returned(api, tmp_path):
     views = api.get("/api/credentials").json()
-    assert set(views) == {"azure_devops", "retina", "codebase"}
+    assert set(views) == {"azure_devops", "retina", "codebase", "github", "anthropic", "gemini", "openai"}
     assert views["retina"]["user"] is None and views["retina"]["secret_set"] is False and views["retina"]["token_set"] is False
     assert views["retina"]["defaults"]["url"] == "https://retina.roche.com/cb/api/v3"
     assert views["azure_devops"]["defaults"] == {"url": "https://dev.azure.com/diaitads", "project": "Nexus-Automation"}

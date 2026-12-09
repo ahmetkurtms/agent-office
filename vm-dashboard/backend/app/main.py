@@ -30,6 +30,7 @@ from .renewal import Renewer
 from .scheduler import Monitor
 from .store import Store
 from .sync_tool import SyncTool
+from .ai_access import AIAccess
 from .recommendations import Catalog, VMContext, count_all, recommend
 from .vms import (NO_NODE, VMDetail, add_drift, add_key_versions, add_version_spread, fleet_digests,
                   fleet_key_versions, fleet_spread, fleet_versions, vms_of)
@@ -185,6 +186,16 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
     sync_tool = SyncTool(credentials)
     credentials.on_change = lambda service: sync_tool.apply()
     app.state.sync_tool = sync_tool
+    # the Agent Office's models: GitHub Copilot, and API keys as the fallback (the runner reads them from here)
+    ai_access = AIAccess(credentials)
+    app.state.ai_access = ai_access
+
+    def check_connection(service: str) -> None:
+        """Tries a saved connection once with its service and keeps the outcome."""
+        if service in ("azure_devops", "retina"):
+            sync_tool.check(service)
+        else:
+            ai_access.check(service)
     delete_lock = threading.Lock()  # one pod deletion request at a time
 
     def add_recommendations(vm: VMDetail) -> None:
@@ -562,14 +573,14 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
             credentials.set(service, body)
         except ValueError as e:
             raise HTTPException(400, str(e))
-        sync_tool.check(service)
+        check_connection(service)
         return credentials.views()[service]
 
     @app.post("/api/credentials/{service}/check")
     def check_credentials(service: Service, request: Request) -> dict:
         """Tries the saved connection again (e.g. after the VPN is back, or to see whether a token still works)."""
         _credentials_guard(request)
-        sync_tool.check(service)
+        check_connection(service)
         return credentials.views()[service]
 
     @app.delete("/api/credentials/{service}")
@@ -595,6 +606,8 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
                 sync_needs.append({"id": service, "name": SERVICE_NAMES[service], "why": "Not connected"})
             elif not v["ready"]:
                 sync_needs.append({"id": service, "name": SERVICE_NAMES[service], "why": v["check"]["message"]})
+            elif service == "retina" and (why := sync_tool.cloudflare_need()):
+                sync_needs.append({"id": service, "name": SERVICE_NAMES[service], "why": why})
         return {
             "vm": {"ready": not vm_needs, "needs": vm_needs},
             "sync": {"ready": sync_tool.available and not sync_needs, "needs": sync_needs,
@@ -604,6 +617,43 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
     @app.get("/api/tools")
     def tools() -> dict:
         return tool_access()
+
+    # ---- the Agent Office's models
+    @app.get("/api/ai/providers")
+    def ai_providers() -> dict:
+        """Which model routes are connected (GitHub Copilot, API keys); never a token or key."""
+        return ai_access.providers()
+
+    @app.get("/api/github/status")
+    def github_status() -> dict:
+        """Is the GitHub CLI installed, who is signed in, and how a sign-in started here goes (its one-time code)."""
+        return ai_access.github_status()
+
+    @app.post("/api/github/login")
+    def github_login(request: Request) -> dict:
+        """Starts the GitHub CLI's sign-in (answers at once with the code to type at github.com/login/device; poll
+        GET /api/github/status). Copilot is tried once it is done."""
+        _credentials_guard(request)
+        try:
+            return ai_access.github_login()
+        except RuntimeError as e:
+            raise HTTPException(409, str(e))
+
+    # ---- Cloudflare Access in front of Retina: signed in with cloudflared instead of pasting the cookie
+    @app.get("/api/cloudflare/status")
+    def cloudflare_status() -> dict:
+        """Is cloudflared installed, is Retina's token taken from it, is it signed in, and how the sign-in goes."""
+        return sync_tool.cloudflare_status()
+
+    @app.post("/api/cloudflare/login")
+    def cloudflare_login(request: Request) -> dict:
+        """Opens the browser to sign in (answers right away; poll GET /api/cloudflare/status). Retina is tried again
+        once it is done."""
+        _credentials_guard(request)
+        try:
+            return sync_tool.cloudflare_login()
+        except (RuntimeError, ValueError) as e:
+            raise HTTPException(409, str(e))
 
     def add_edge(edge_id: str, name: str, saved=lambda: None) -> dict:
         """Downloads one edge's kubeconfig from Navify (slow), saves it named after the edge and checks it.
