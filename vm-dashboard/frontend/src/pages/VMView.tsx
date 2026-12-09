@@ -2,17 +2,17 @@ import { Lightbulb, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, usePolling } from "../api";
 import type { Slice } from "../components/Donut";
-import { countFinished, DeletePods, finishedText, validKinds } from "../components/DeletePods";
+import { countFinished, DeletePods, finishedText } from "../components/DeletePods";
 import { ChangesList, EventFilter, eventNamespace, NO_NAMESPACE, EventsList, EventTypeFilter, isEventType, matchesEventType, type EventType } from "../components/Lists";
 import { PodDrawer } from "../components/PodDrawer";
 import { PodLogs } from "../components/PodLogs";
 import { adviceForPod, flatten, podForAdvice, vmAdvice, VMAdviceDrawer } from "../components/Recommendations";
-import { ServiceList, sortServices, SVC_SORT_KEYS, svcDefaultDir, type SortDir, type SvcSortKey } from "../components/ServiceList";
+import { type ListedPod, PodList, ServiceList, sortServices, SVC_SORT_KEYS, svcDefaultDir, type SortDir, type SvcSortKey } from "../components/ServiceList";
 import { StatusBadge } from "../components/StatusBadge";
 import { VMStrip } from "../components/VMStrip";
 import { usePersistent } from "../hooks";
-import { finishedKind, podWord, SEVERITY, type StatusWord, timeAgo, WORD_TONE } from "../format";
-import { FINISHED_KINDS, type DeletePodsResult, type FinishedKind, type PodDeleteResult, type PodInfo, type Recommendation, type ServiceInfo, type VMSummary } from "../types";
+import { finishedKind, podText, podTone, podWord, SEVERITY, type StatusWord, timeAgo, WORD_TONE } from "../format";
+import { type DeletePodsResult, type FinishedKind, type PodDeleteResult, type PodInfo, type Recommendation, type ServiceInfo, type VMSummary } from "../types";
 
 interface Props {
   clusterId: string;
@@ -26,6 +26,24 @@ interface Props {
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** The search box against a service itself: its name, version, images or image digests. */
+const serviceMatches = (s: ServiceInfo, q: string) =>
+  s.name.toLowerCase().includes(q) ||
+  (s.version ?? "").toLowerCase().includes(q) ||
+  s.images.some((i) => i.toLowerCase().includes(q)) ||
+  s.image_digests.some((d) => d.includes(q));
+
+/** The search box against one pod: its name, or its status in any of the words the page uses for it: the group word
+ *  (Running, Pending, Failed, Evicted, Completed, Not ready), the kubectl word (CrashLoopBackOff, ImagePullBackOff...)
+ *  and, for a finished pod, how it finished (evicted, succeeded, failed). */
+const podStatusMatches = (p: PodInfo, q: string) =>
+  podWord(p).toLowerCase().includes(q) || podText(p).toLowerCase().includes(q) || (finishedKind(p) ?? "").includes(q);
+const podMatches = (p: PodInfo, q: string) => p.name.toLowerCase().includes(q) || podStatusMatches(p, q);
+
+/** From 3 letters, a search that some pod's status matches ("evicted", "fail", "crashloop") is a status search: the
+ *  list then shows only pods, as with a ticked kind. Shorter, it may still be the start of a service's name. */
+const isStatusSearch = (q: string, pods: PodInfo[]) => q.length >= 3 && pods.some((p) => podStatusMatches(p, q));
 
 /** "kubeconfig expires in 3 h 20 min", or "kubeconfig expired 2 h ago". The app renews it from Navify before. */
 function kubeconfigExpiry(iso: string): string {
@@ -94,13 +112,14 @@ export function VMView({ clusterId, node, openPod, defaultNamespace, refreshKey,
   const [removeError, setRemoveError] = useState<string | null>(null);
   // what is being deleted: "" the whole VM's finished pods, a service id, "ns:<namespace>", "pod:<namespace>/<name>"
   const [deleting, setDeleting] = useState<string | null>(null);
-  // the kinds of finished pods ticked for deleting (the same for the VM and each service), remembered in the browser
-  const [storedKinds, setDeleteKinds] = usePersistent<FinishedKind[]>("deleteKinds", FINISHED_KINDS);
-  const deleteKinds = validKinds(storedKinds);
+  // the kinds of finished pods ticked (the same for the VM and each service). None at first, and not remembered: a
+  // delete unticks them again. They pick what Delete removes and also filter the list to those pods.
+  const [deleteKinds, setDeleteKinds] = useState<FinishedKind[]>([]);
   const [deleteNote, setDeleteNote] = useState<{ tone: "ok" | "note" | "error"; text: string } | null>(null);
   useEffect(() => {
     setDeleteNote(null);
     setLogsPod(null);
+    setDeleteKinds([]); // another VM: nothing ticked
   }, [clusterId, node]);
 
   // ignore the previous VM's data while switching
@@ -170,9 +189,56 @@ export function VMView({ clusterId, node, openPod, defaultNamespace, refreshKey,
     return n;
   }, [vm]);
 
-  const services = useMemo(() => {
-    if (!vm) return [];
+  // The ticked kinds filter the list only while their checkboxes are on the page (the VM has finished pods and may
+  // delete them), so a tick left from another VM never hides everything without a way to untick it.
+  const kindFilter = vm?.can_delete_evicted && vm.services.some((s) => s.pods.some((p) => finishedKind(p) !== null)) ? deleteKinds : [];
+  const kindKey = kindFilter.join(",");
+
+  // Ticking a kind or typing a search looks in all namespaces (the counts and the matches cover the whole VM). Once
+  // nothing is ticked and the search is empty again, the namespace from before comes back (the default one at first).
+  const filterActive = kindFilter.length > 0 || search.trim() !== "";
+  const nsBeforeFilter = useRef<string | null>(null);
+  useEffect(() => {
+    if (filterActive && nsBeforeFilter.current === null) {
+      nsBeforeFilter.current = namespace;
+      setNamespace("");
+    } else if (!filterActive && nsBeforeFilter.current !== null) {
+      setNamespace(nsBeforeFilter.current);
+      nsBeforeFilter.current = null;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filterActive]);
+
+  // services shown, and for those listed because of their pods (ticked kinds, a search by pod name or status), the
+  // pods that matched: the list shows only those and opens the service, so the matching pods are listed
+  // A ticked kind or a status search lists only pods (podList), without their services.
+  const { services, shownPods, podList } = useMemo(() => {
+    const shownPods = new Map<string, PodInfo[]>();
+    if (!vm) return { services: [], shownPods, podList: null };
     const q = search.trim().toLowerCase();
+    const kinds = kindKey ? (kindKey.split(",") as FinishedKind[]) : [];
+    if (kinds.length || isStatusSearch(q, vm.services.flatMap((s) => s.pods))) {
+      const podList: ListedPod[] = [];
+      for (const s of vm.services) {
+        if (s.not_running || (namespace && s.namespace !== namespace)) continue;
+        for (const p of s.pods) {
+          if (kinds.length && !kinds.includes(finishedKind(p) as FinishedKind)) continue;
+          if (q && !podMatches(p, q) && !serviceMatches(s, q)) continue;
+          if (onlyProblems && p.status === "healthy") continue;
+          if (podStatus && podWord(p) !== podStatus) continue;
+          podList.push({ pod: p, service: s });
+        }
+      }
+      // worst first; then the project's namespace (the one with the most services), the service and the pod by name
+      podList.sort(
+        (a, b) =>
+          SEVERITY[podTone(b.pod)] - SEVERITY[podTone(a.pod)] ||
+          (nsOrder[b.service.namespace] ?? 0) - (nsOrder[a.service.namespace] ?? 0) ||
+          a.service.name.localeCompare(b.service.name) ||
+          a.pod.name.localeCompare(b.pod.name),
+      );
+      return { services: [], shownPods, podList };
+    }
     const differs = (s: ServiceInfo) =>
       (vm.fleet_versions[s.id] && vm.fleet_versions[s.id] !== s.version) ||
       (vm.fleet_digests[s.id] && s.image_digest && vm.fleet_digests[s.id] !== s.image_digest);
@@ -188,22 +254,23 @@ export function VMView({ clusterId, node, openPod, defaultNamespace, refreshKey,
       .filter((s) => !namespace || s.namespace === namespace)
       .filter((s) => !onlyProblems || problem(s))
       .filter((s) => !podStatus || s.pods.some((p) => podWord(p) === podStatus))
-      .filter(
-        (s) =>
-          !q ||
-          s.name.toLowerCase().includes(q) ||
-          (s.version ?? "").toLowerCase().includes(q) ||
-          s.images.some((i) => i.toLowerCase().includes(q)) ||
-          s.image_digests.some((d) => d.includes(q)) ||
-          s.pods.some((p) => p.name.toLowerCase().includes(q)),
-      );
+      .filter((s) => {
+        // the search matches the service itself (all its pods stay), or some of its pods by name or status
+        const whole = !q || serviceMatches(s, q);
+        if (whole && !kinds.length) return true;
+        let pods = kinds.length ? s.pods.filter((p) => kinds.includes(finishedKind(p) as FinishedKind)) : s.pods;
+        if (!whole) pods = pods.filter((p) => podMatches(p, q));
+        if (!pods.length) return false;
+        shownPods.set(s.id, pods); // listed because of its pods: show them (also when all of them match)
+        return true;
+      });
     // by Status, equally bad services keep the project's namespace (the one with the most services) first
     const byStatus = (a: ServiceInfo, b: ServiceInfo) =>
       (dir === "desc" ? rank(b) - rank(a) : rank(a) - rank(b)) ||
       (nsOrder[b.namespace] ?? 0) - (nsOrder[a.namespace] ?? 0) ||
       a.name.localeCompare(b.name);
-    return sort === "status" ? [...shown].sort(byStatus) : sortServices(shown, sort, dir, rank, vm.checked_at);
-  }, [vm, namespace, search, onlyProblems, podStatus, sort, dir, nsOrder]);
+    return { services: sort === "status" ? [...shown].sort(byStatus) : sortServices(shown, sort, dir, rank, vm.checked_at), shownPods, podList: null };
+  }, [vm, namespace, search, kindKey, onlyProblems, podStatus, sort, dir, nsOrder]);
 
   if (detail.error) return <div className="error-box">Could not load VM: {detail.error}</div>;
   if (!vm) return <p className="muted pad">Loading…</p>;
@@ -284,6 +351,7 @@ export function VMView({ clusterId, node, openPod, defaultNamespace, refreshKey,
     try {
       const r = await api.deletePods(clusterId, node, service ? service.id : null, kinds);
       setDeleteNote(deleteSummary(r));
+      setDeleteKinds([]); // done: untick, so the list (and its namespace) goes back to normal
       await detail.reload();
       changes.reload();
       onChanged();
@@ -348,6 +416,8 @@ ${podFate(pod, owner)}`)) return;
         <div className="vm-header-status">
           <StatusBadge status={vm.status} size="lg" />
           {vm.reason && vm.reason !== "All healthy" && <div className="reason">{vm.reason}</div>}
+          {/* side by side, so the header stays as short as the VM's name and facts */}
+          <div className="vm-header-actions">
           {(vmRecs.length > 0 || vm.recommendations_error) && (
             <button type="button" className="btn small-btn" onClick={() => setVmAdviceOpen(true)} title={vmRecs[0]?.title}>
               <Lightbulb size={15} aria-hidden /> What to do{vmRecs.length > 1 ? ` (${vmRecs.length})` : ""}
@@ -370,6 +440,7 @@ ${podFate(pod, owner)}`)) return;
               <Trash2 size={15} aria-hidden /> {removing ? "Removing…" : "Remove VM"}
             </button>
           )}
+          </div>
         </div>
       </section>
 
@@ -413,10 +484,20 @@ ${podFate(pod, owner)}`)) return;
 
       {vm.reachable && (
         <section style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <div className="section-bar">
+          {/* two fixed rows: what the search or a tick changes (the namespace, its delete button, the count) never
+              moves the search box while you type in it */}
+          <div className="services-bar">
             <div className="toolbar">
               <h2 className="section-title">
-                Services <span className="count">{services.length === listed.length ? listed.length : `${services.length} of ${listed.length}`}</span>
+                {podList ? (
+                  <>
+                    Pods <span className="count">{podList.length}</span>
+                  </>
+                ) : (
+                  <>
+                    Services <span className="count">{services.length === listed.length ? listed.length : `${services.length} of ${listed.length}`}</span>
+                  </>
+                )}
               </h2>
               <label className="toggle">
                 <input type="checkbox" checked={onlyProblems} onChange={(e) => setOnlyProblems(e.target.checked)} />
@@ -445,7 +526,15 @@ ${podFate(pod, owner)}`)) return;
             <div className="toolbar">
               <label className="search">
                 <Search size={14} aria-hidden />
-                <input className="input" type="search" placeholder="Service, version, image or pod…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Filter services" />
+                <input
+                  className="input"
+                  type="search"
+                  placeholder="Service, version, image, pod or status…"
+                  title="Also a pod status: evicted, failed, completed (succeeded), pending, running, CrashLoopBackOff…"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  aria-label="Filter services"
+                />
               </label>
               <select className="select" value={namespace} onChange={(e) => setNamespace(e.target.value)} aria-label="Namespace">
                 <option value="">All namespaces</option>
@@ -479,7 +568,20 @@ ${podFate(pod, owner)}`)) return;
               </button>
             </div>
           )}
-          {services.length > 0 && (
+          {podList && podList.length > 0 && (
+            <PodList
+              pods={podList}
+              checkedAt={vm.checked_at}
+              onPodClick={setSelected}
+              onPodLogs={setLogsPod}
+              deletePods={
+                vm.can_delete_evicted
+                  ? { kinds: deleteKinds, onKinds: setDeleteKinds, onDelete: deletePods, onDeletePod: (p) => deleteAnyPods(p.namespace, p), deleting }
+                  : undefined
+              }
+            />
+          )}
+          {!podList && services.length > 0 && (
             <ServiceList
               deletePods={
                 vm.can_delete_evicted
@@ -487,6 +589,8 @@ ${podFate(pod, owner)}`)) return;
                   : undefined
               }
               services={services}
+              shownPods={shownPods}
+              filterKey={`${search.trim().toLowerCase()}|${kindKey}`}
               fleetVersions={vm.fleet_versions}
               fleetDigests={vm.fleet_digests}
               adviceFor={adviceFor}
@@ -500,11 +604,28 @@ ${podFate(pod, owner)}`)) return;
               onSort={onSort}
             />
           )}
-          {services.length === 0 && (
-            <div className="panel empty-inline">{onlyProblems ? "No problems in any service." : "No services match."}</div>
+          {(podList ? podList.length === 0 : services.length === 0) && (
+            <div className="panel empty-inline">
+              {kindFilter.length
+                ? `No ${kindFilter.join(" or ")} pods${search.trim() ? " match the search" : namespace ? ` in ${namespace}` : ""}${onlyProblems ? " with a problem" : ""}. Untick to see every pod.`
+                : podList
+                  ? `No pods match${onlyProblems ? " with a problem" : ""}.`
+                  : onlyProblems
+                    ? "No problems in any service."
+                    : "No services match."}
+              {/* the ticked kinds' counts and a status search cover the whole VM: the matches may be in another namespace */}
+              {namespace && (kindFilter.length > 0 || search.trim()) && (
+                <button type="button" className="btn small-btn" style={{ marginLeft: 10 }} onClick={() => setNamespace("")}>
+                  Show all namespaces
+                </button>
+              )}
+            </div>
           )}
           <div className="small faint">
-            Click a service to see its pods, or a pod square for its details. A dashed outline marks an evicted pod; an amber version differs from most VMs.
+            {podList
+              ? "Only pods while a kind is ticked or the search is a pod status: untick or clear it to see the services again. "
+              : "Click a service to see its pods, or a pod square for its details. "}
+            A dashed outline marks an evicted pod; an amber version differs from most VMs.
           </div>
         </section>
       )}

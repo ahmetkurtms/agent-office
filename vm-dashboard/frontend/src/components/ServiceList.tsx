@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, ChevronsUpDown, ChevronUp, Loader2, ScrollText, Trash2 } from "lucide-react";
-import { Fragment, type MouseEvent, useState } from "react";
+import { Fragment, type MouseEvent, useEffect, useState } from "react";
 import { age, byName, clockTime, containerTone, finishedKind, IMAGE_LABEL, newestPod, podText, podTone, serviceWord, shortDigest, ver, WORD_TONE } from "../format";
 import type { FinishedKind, PodInfo, Recommendation, ServiceInfo, Status } from "../types";
 import { DeletePods } from "./DeletePods";
@@ -8,6 +8,10 @@ import { StatusIcon } from "./StatusBadge";
 
 interface Props {
   services: ServiceInfo[];
+  // by service id, the pods a filter left (ticked finished kinds, a search by pod name or status): only those are
+  // shown, and the service starts open so they are listed. Services not in it show all their pods.
+  shownPods?: Map<string, PodInfo[]>;
+  filterKey?: string; // changes when the filter does: rows opened or closed by hand go back to their default
   fleetVersions: Record<string, string>; // service id -> version most VMs run
   fleetDigests: Record<string, string>; // service id -> image digest most VMs on that version pulled
   adviceFor: (s: ServiceInfo) => Recommendation | undefined;
@@ -154,14 +158,168 @@ function Containers({ pods, onPodClick }: { pods: PodInfo[]; onPodClick: (pod: P
   );
 }
 
+/** The pod table's columns: the same in a service's pod list and in the pods-only list. */
+function PodCols({ deletable }: { deletable: boolean }) {
+  return (
+    <colgroup>
+      <col />
+      <col style={{ width: "12%" }} />
+      <col style={{ width: 240 }} />
+      <col style={{ width: "22%" }} />
+      <col style={{ width: 90 }} />
+      <col style={{ width: 130 }} />
+      <col style={{ width: 110 }} />
+      <col style={{ width: deletable ? 92 : 56 }} />
+    </colgroup>
+  );
+}
+
+function PodHead() {
+  return (
+    <thead>
+      <tr>
+        <th>
+          <span className="pod-cell">Pod</span>
+        </th>
+        <th>Containers</th>
+        <th>Status</th>
+        <th>Reason</th>
+        <th>Restarts</th>
+        <th>Version</th>
+        <th title="How old the pod was when the VM was last checked">Age</th>
+        <th aria-label="Actions" />
+      </tr>
+    </thead>
+  );
+}
+
+interface PodRowProps {
+  p: PodInfo;
+  owner: ServiceInfo; // the pod's service: its version is the one the pod's is compared with
+  showOwner?: boolean; // the pods-only list: under the pod's name, its service and namespace
+  checkedAt: string | null;
+  onPodClick: (pod: PodInfo) => void;
+  onPodLogs: (pod: PodInfo) => void;
+  deletePods?: Props["deletePods"];
+}
+
+/** One pod: its containers, status, reason, restarts, version and age, with its logs and delete buttons. */
+function PodRow({ p, owner, showOwner, checkedAt, onPodClick, onPodLogs, deletePods }: PodRowProps) {
+  const word = podText(p);
+  const tone = podTone(p);
+  // the reason when it adds to the status word, else what is wrong in the pod's own words
+  const why = p.reason && p.reason !== word && p.reason !== p.phase ? p.reason : p.status !== "healthy" && p.message ? p.message : null;
+  return (
+    <tr onClick={() => onPodClick(p)} title="Show pod details">
+      <td>
+        <span className="pod-cell">
+          <StatusIcon status={tone} />
+          <span style={{ minWidth: 0 }}>
+            <span className="wrap" style={{ display: "block" }}>
+              {p.name}
+            </span>
+            {showOwner && (
+              <span className="svc-sub wrap" style={{ display: "block" }}>
+                {owner.name} · {p.namespace}
+              </span>
+            )}
+          </span>
+        </span>
+      </td>
+      <td>
+        <Containers pods={[p]} onPodClick={onPodClick} />
+      </td>
+      <td>
+        <WordBadge word={word} tone={tone} title={p.message ?? undefined} />
+      </td>
+      <td className="muted" title={p.message ?? p.reason ?? ""}>
+        <span className="pod-why">{why ?? "—"}</span>
+      </td>
+      <td className="muted tabular">{p.restarts}</td>
+      <td>
+        <span className={`version-tag ${p.version && p.version !== owner.version ? "drift" : ""}`}>{ver(p.version)}</span>
+      </td>
+      <td className="muted tabular" title={p.created_at ? `Created ${clockTime(p.created_at)}` : undefined}>
+        {age(p.created_at, checkedAt)}
+      </td>
+      <td className="pod-actions">
+        <button
+          type="button"
+          className="btn ghost"
+          title={`Logs of ${p.name}`}
+          aria-label={`Logs of pod ${p.name}`}
+          onClick={(e) => {
+            e.stopPropagation(); // not the row's click: that opens the pod's details
+            onPodLogs(p);
+          }}
+        >
+          <ScrollText size={15} aria-hidden />
+        </button>
+        {deletePods && (
+          <button
+            type="button"
+            className="btn ghost danger"
+            title={`Delete pod ${p.name}`}
+            aria-label={`Delete pod ${p.name}`}
+            disabled={deletePods.deleting !== null}
+            onClick={(e) => {
+              e.stopPropagation(); // not the row's click: that opens the pod's details
+              deletePods.onDeletePod(p);
+            }}
+          >
+            {deletePods.deleting === `pod:${p.namespace}/${p.name}` ? <Loader2 size={15} className="spin" aria-hidden /> : <Trash2 size={15} aria-hidden />}
+          </button>
+        )}
+      </td>
+    </tr>
+  );
+}
+
+/** A pod with the service it belongs to, for the pods-only list. */
+export interface ListedPod {
+  pod: PodInfo;
+  service: ServiceInfo;
+}
+
+/**
+ * Only pods, without their services: shown while a finished kind is ticked or the search is a pod status, so the
+ * pods asked for are one list. Each pod names its service and namespace under its name.
+ */
+export function PodList({ pods, checkedAt, onPodClick, onPodLogs, deletePods }: { pods: ListedPod[] } & Pick<PodRowProps, "checkedAt" | "onPodClick" | "onPodLogs" | "deletePods">) {
+  return (
+    <div className="panel table-wrap" style={{ padding: 0 }}>
+      <table className="pod-rows flat">
+        <PodCols deletable={!!deletePods} />
+        <PodHead />
+        <tbody>
+          {pods.map(({ pod, service }) => (
+            <PodRow
+              key={`${pod.namespace}/${pod.name}`}
+              p={pod}
+              owner={service}
+              showOwner
+              checkedAt={checkedAt}
+              onPodClick={onPodClick}
+              onPodLogs={onPodLogs}
+              deletePods={deletePods}
+            />
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 /**
  * Services as a calm, scannable list, with the columns OpenLens shows for pods: containers, restarts, age and
  * the status in Kubernetes words (Running, Pending, CrashLoopBackOff...). Click a row to see its pods; click a
  * pod or a container square for its details.
  */
-export function ServiceList({ services, fleetVersions, fleetDigests, adviceFor, onAdvice, onPodClick, onPodLogs, onlyProblems, checkedAt, sort, dir, onSort, deletePods }: Props) {
+export function ServiceList({ services, shownPods, filterKey, fleetVersions, fleetDigests, adviceFor, onAdvice, onPodClick, onPodLogs, onlyProblems, checkedAt, sort, dir, onSort, deletePods }: Props) {
   const by = { sort, dir, onSort };
+  // services toggled by hand: open ones normally; for a service a filter narrowed (open by default), closed ones
   const [open, setOpen] = useState<Set<string>>(new Set());
+  useEffect(() => setOpen(new Set()), [filterKey]);
   const toggle = (id: string) =>
     setOpen((prev) => {
       const next = new Set(prev);
@@ -197,15 +355,18 @@ export function ServiceList({ services, fleetVersions, fleetDigests, adviceFor, 
         </thead>
         <tbody>
           {services.map((s) => {
-            const isOpen = open.has(s.id);
+            const narrowed = shownPods?.get(s.id);
+            const isOpen = narrowed ? !open.has(s.id) : open.has(s.id);
+            const base = narrowed ?? s.pods; // the pods the filters leave
+            const filteredOut = s.pods.length - base.length;
             const usual = fleetVersions[s.id];
             const drift = !!usual && s.version !== usual;
             const mixed = s.pod_versions.length > 1;
             const usualDigest = fleetDigests[s.id];
             const buildDrift = !drift && !!usualDigest && !!s.image_digest && s.image_digest !== usualDigest;
             const advice = adviceFor(s);
-            const pods = onlyProblems ? s.pods.filter((p) => p.status !== "healthy") : s.pods;
-            const hidden = s.pods.length - pods.length;
+            const pods = onlyProblems ? base.filter((p) => p.status !== "healthy") : base;
+            const hidden = base.length - pods.length;
             const active = s.pods.filter((p) => p.status !== "evicted");
             const restarts = active.reduce((n, p) => n + p.restarts, 0);
             const newest = newestPod(active);
@@ -254,7 +415,7 @@ export function ServiceList({ services, fleetVersions, fleetDigests, adviceFor, 
                   </td>
                   <td className="tabular big-num">{s.desired != null ? `${s.ready}/${s.desired}` : <span className="faint">—</span>}</td>
                   <td>
-                    <Containers pods={s.pods} onPodClick={onPodClick} />
+                    <Containers pods={base} onPodClick={onPodClick} />
                   </td>
                   <td className={`num tabular ${restarts ? "" : "faint"}`}>{active.length ? restarts : "—"}</td>
                   <td
@@ -298,101 +459,12 @@ export function ServiceList({ services, fleetVersions, fleetDigests, adviceFor, 
                         </div>
                       )}
                       <table className="pod-rows">
-                        <colgroup>
-                          <col />
-                          <col style={{ width: "12%" }} />
-                          <col style={{ width: 240 }} />
-                          <col style={{ width: "22%" }} />
-                          <col style={{ width: 90 }} />
-                          <col style={{ width: 130 }} />
-                          <col style={{ width: 110 }} />
-                          <col style={{ width: deletePods ? 92 : 56 }} />
-                        </colgroup>
-                        <thead>
-                          <tr>
-                            <th>
-                              <span className="pod-cell">Pod</span>
-                            </th>
-                            <th>Containers</th>
-                            <th>Status</th>
-                            <th>Reason</th>
-                            <th>Restarts</th>
-                            <th>Version</th>
-                            <th title="How old the pod was when the VM was last checked">Age</th>
-                            <th aria-label="Actions" />
-                          </tr>
-                        </thead>
+                        <PodCols deletable={!!deletePods} />
+                        <PodHead />
                         <tbody>
-                          {pods.map((p) => {
-                            const word = podText(p);
-                            const tone = podTone(p);
-                            // the reason when it adds to the status word, else what is wrong in the pod's own words
-                            const why =
-                              p.reason && p.reason !== word && p.reason !== p.phase
-                                ? p.reason
-                                : p.status !== "healthy" && p.message
-                                  ? p.message
-                                  : null;
-                            return (
-                              <tr key={p.name} onClick={() => onPodClick(p)} title="Show pod details">
-                                <td>
-                                  <span className="pod-cell">
-                                    <StatusIcon status={tone} />
-                                    <span className="wrap">{p.name}</span>
-                                  </span>
-                                </td>
-                                <td>
-                                  <Containers pods={[p]} onPodClick={onPodClick} />
-                                </td>
-                                <td>
-                                  <WordBadge word={word} tone={tone} title={p.message ?? undefined} />
-                                </td>
-                                <td className="muted" title={p.message ?? p.reason ?? ""}>
-                                  <span className="pod-why">{why ?? "—"}</span>
-                                </td>
-                                <td className="muted tabular">{p.restarts}</td>
-                                <td>
-                                  <span className={`version-tag ${p.version && p.version !== s.version ? "drift" : ""}`}>{ver(p.version)}</span>
-                                </td>
-                                <td className="muted tabular" title={p.created_at ? `Created ${clockTime(p.created_at)}` : undefined}>
-                                  {age(p.created_at, checkedAt)}
-                                </td>
-                                <td className="pod-actions">
-                                  <button
-                                    type="button"
-                                    className="btn ghost"
-                                    title={`Logs of ${p.name}`}
-                                    aria-label={`Logs of pod ${p.name}`}
-                                    onClick={(e) => {
-                                      e.stopPropagation(); // not the row's click: that opens the pod's details
-                                      onPodLogs(p);
-                                    }}
-                                  >
-                                    <ScrollText size={15} aria-hidden />
-                                  </button>
-                                  {deletePods && (
-                                    <button
-                                      type="button"
-                                      className="btn ghost danger"
-                                      title={`Delete pod ${p.name}`}
-                                      aria-label={`Delete pod ${p.name}`}
-                                      disabled={deletePods.deleting !== null}
-                                      onClick={(e) => {
-                                        e.stopPropagation(); // not the row's click: that opens the pod's details
-                                        deletePods.onDeletePod(p);
-                                      }}
-                                    >
-                                      {deletePods.deleting === `pod:${p.namespace}/${p.name}` ? (
-                                        <Loader2 size={15} className="spin" aria-hidden />
-                                      ) : (
-                                        <Trash2 size={15} aria-hidden />
-                                      )}
-                                    </button>
-                                  )}
-                                </td>
-                              </tr>
-                            );
-                          })}
+                          {pods.map((p) => (
+                            <PodRow key={p.name} p={p} owner={s} checkedAt={checkedAt} onPodClick={onPodClick} onPodLogs={onPodLogs} deletePods={deletePods} />
+                          ))}
                           {pods.length === 0 && (
                             <tr>
                               <td colSpan={8} className="faint">
@@ -404,6 +476,13 @@ export function ServiceList({ services, fleetVersions, fleetDigests, adviceFor, 
                             <tr>
                               <td colSpan={8} className="faint small">
                                 <span className="pod-cell">+{hidden} healthy pod(s) hidden</span>
+                              </td>
+                            </tr>
+                          )}
+                          {filteredOut > 0 && (
+                            <tr>
+                              <td colSpan={8} className="faint small">
+                                <span className="pod-cell">+{filteredOut} other pod(s) not shown by the filter</span>
                               </td>
                             </tr>
                           )}

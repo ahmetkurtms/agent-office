@@ -26,14 +26,9 @@ export function finishedText(counts: Record<FinishedKind, number>, kinds: Finish
   return `${list} pod${total === 1 ? "" : "s"}`;
 }
 
-/** The kinds saved in the browser, without anything an older or newer version may have stored. */
-export function validKinds(stored: unknown): FinishedKind[] {
-  return Array.isArray(stored) ? FINISHED_KINDS.filter((k) => stored.includes(k)) : FINISHED_KINDS;
-}
-
 interface Props {
   pods: PodInfo[]; // the pods it applies to: the VM's, or one service's
-  kinds: FinishedKind[]; // the kinds ticked (shared by the VM and every service on the page)
+  kinds: FinishedKind[]; // the kinds ticked (shared by the VM and every service on the page); they also filter the list
   onKinds: (kinds: FinishedKind[]) => void;
   onDelete: () => void;
   busy: boolean; // this delete is running
@@ -41,7 +36,8 @@ interface Props {
   scope: string; // "on this VM", "of <service>"
 }
 
-/** A checkbox per kind of finished pod (evicted, succeeded, failed) with how many there are, and one Delete button. */
+/** A checkbox per kind of finished pod (evicted, succeeded, failed) with how many there are, and one Delete button.
+ *  None are ticked at first. Ticked kinds also filter the services list to those pods, so you see what Delete removes. */
 export function DeletePods({ pods, kinds, onKinds, onDelete, busy, disabled, scope }: Props) {
   const counts = countFinished(pods);
   const n = kinds.reduce((t, k) => t + counts[k], 0);
@@ -49,7 +45,7 @@ export function DeletePods({ pods, kinds, onKinds, onDelete, busy, disabled, sco
   return (
     <span className="delete-pods" onClick={(e) => e.stopPropagation()}>
       {FINISHED_KINDS.map((k) => (
-        <label key={k} className={`toggle ${counts[k] ? "" : "faint"}`} title={KIND_HINT[k]}>
+        <label key={k} className={`toggle ${counts[k] ? "" : "faint"}`} title={`${KIND_HINT[k]}\nTick to list only these pods (and to delete them).`}>
           <input type="checkbox" checked={kinds.includes(k)} disabled={disabled} onChange={(e) => toggle(k, e.target.checked)} />
           {k[0].toUpperCase() + k.slice(1)} ({counts[k]})
         </label>
@@ -59,7 +55,7 @@ export function DeletePods({ pods, kinds, onKinds, onDelete, busy, disabled, sco
         className="btn small-btn danger"
         onClick={onDelete}
         disabled={disabled || n === 0}
-        title={n ? `Delete ${finishedText(counts, kinds)} ${scope}. Running pods are not touched.` : "Tick a kind of pod to delete"}
+        title={n ? `Delete ${finishedText(counts, kinds)} ${scope}. Running pods are not touched.` : "Tick a kind of pod to list and delete"}
       >
         <Trash2 size={15} aria-hidden /> {busy ? "Deleting…" : `Delete ${n} pod${n === 1 ? "" : "s"}`}
       </button>

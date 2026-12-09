@@ -252,6 +252,12 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
 .panel-title { font-size: 16px; font-weight: 600; color: var(--ink); }
 .section-title { font-size: 16px; font-weight: 600; }
 .section-bar { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+/* a VM's services: the title row, then the search row, both from the left, so nothing a search or a tick changes
+   (the count, the namespace, the delete button's label) moves the search box or the checkboxes */
+.services-bar { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.services-bar .section-title { min-width: 11.5em; }
+.services-bar .select { min-width: 170px; }
+.pod-rows.flat .pod-cell { padding-left: 0; }
 .toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .count { color: var(--ink-3); font-weight: 600; font-variant-numeric: tabular-nums; display: inline-block; min-width: 4.5em; }
 button.chip { cursor: pointer; padding: 5px 11px; font-size: 13px; border-radius: 7px; background: var(--surface-2); border: 1px solid var(--hairline); }
@@ -433,6 +439,8 @@ button.chip:hover { background: var(--surface-hover); }
 .vm-header .meta { margin-top: 2px; display: flex; flex-wrap: wrap; gap: 4px 18px; color: var(--ink-2); font-size: 13px; font-weight: 400; }
 .vm-header-status { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; max-width: 620px; }
 .vm-header-status .reason { font-size: 13px; font-weight: 600; text-align: right; color: var(--ink-c); }
+.vm-header-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.vm-header-actions:empty { display: none; }
 
 /* VM summary strip: pods, node, CPU, memory and version in one short row */
 .vm-strip { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 0; padding: 10px 16px; }
@@ -771,6 +779,7 @@ button.chip:hover { background: var(--surface-hover); }
   .check-info { display: none; }
   .vm-header-status { align-items: flex-start; }
   .vm-header-status .reason { text-align: left; }
+  .vm-header-actions { justify-content: flex-start; }
   .topbar-actions .btn { padding: 7px 11px; }
 }
 

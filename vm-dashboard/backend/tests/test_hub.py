@@ -12,15 +12,19 @@ from app.main import create_app
 
 @pytest.fixture
 def api(tmp_path, monkeypatch):
-    home, office = tmp_path / "home", tmp_path / "office"
+    home, office, dist = tmp_path / "home", tmp_path / "office", tmp_path / "dist"
     home.mkdir()
     office.mkdir()
+    (dist / "assets").mkdir(parents=True)
     (home / "index.html").write_text("<p>home</p>")
     (home / "home.js").write_text("// js")
     (office / "index.html").write_text("<p>office</p>")
+    (dist / "index.html").write_text("<p>dashboard</p>")
+    (dist / "assets" / "index-abc123.js").write_text("// built")
     (tmp_path / "secret.txt").write_text("outside")
     monkeypatch.setattr(main, "HOME_DIR", home)
     monkeypatch.setattr(main, "OFFICE_DIR", office)
+    monkeypatch.setattr(main, "FRONTEND_DIST", dist)
     settings = Settings(kubeconfigs=[], db_path=str(tmp_path / "data" / "t.db"), kubeconfig_dir=str(tmp_path / "ui"))
     with TestClient(create_app(settings, start_scheduler=False)) as client:
         yield client
@@ -37,6 +41,17 @@ def test_pages(api):
     assert api.get("/office/nope.js").status_code == 404
     assert api.get("/nope.html").status_code == 404
     assert api.get("/api/nope").status_code == 404
+
+
+def test_dashboard_page_is_never_stale(api):
+    # its index.html names the current build's scripts: checked on every load, or a rebuilt UI hides behind an old copy
+    page = api.get("/vm/")
+    assert page.text == "<p>dashboard</p>" and page.headers["cache-control"] == "no-cache"
+    assert api.get("/vm/some/route").headers["cache-control"] == "no-cache"  # falls back to index.html
+    # the built scripts have the build's hash in their name: they may stay cached
+    script = api.get("/vm/assets/index-abc123.js")
+    assert script.text == "// built" and "cache-control" not in script.headers
+    assert api.get("/vm/../secret.txt").text != "outside"
 
 
 def test_credentials_saved_but_secret_never_returned(api, tmp_path):

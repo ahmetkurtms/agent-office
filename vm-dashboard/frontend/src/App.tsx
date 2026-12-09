@@ -25,10 +25,16 @@ function useHashRoute(): string {
  * when this page was opened directly (a link, a bookmark) and there is no dashboard page to go back to.
  * Each history entry remembers how many dashboard pages came before it (history.state.depth), so this
  * also works after a reload and with the browser's own back/forward buttons.
+ *
+ * In the UltraCU Home the dashboard is a frame, and the frame shares one history with the Home: its tab
+ * switches (#home, #vm…) are entries too, so history.back() could leave the dashboard and show the Home.
+ * There Back does not walk the history: it turns this entry into the previous dashboard page (kept here,
+ * by depth) or, if that is not known, into the overview.
  */
 function useInAppBack(hash: string): () => void {
   const depth = useRef(0);
   const started = useRef(false);
+  const trail = useRef<string[]>([]); // the dashboard page seen at each depth, for Back in the Home
   useEffect(() => {
     const state = window.history.state as { depth?: number } | null;
     if (typeof state?.depth === "number") {
@@ -37,11 +43,20 @@ function useInAppBack(hash: string): () => void {
       depth.current = started.current ? depth.current + 1 : 0; // a new page (or the first one)
       window.history.replaceState({ ...state, depth: depth.current }, "");
     }
+    trail.current[depth.current] = hash;
+    trail.current.length = depth.current + 1;
     started.current = true;
   }, [hash]);
   return () => {
-    if (depth.current > 0) window.history.back();
-    else window.location.hash = "#/";
+    if (!EMBEDDED) {
+      if (depth.current > 0) window.history.back();
+      else window.location.hash = "#/";
+      return;
+    }
+    const to = depth.current > 0 ? depth.current - 1 : 0;
+    const target = (depth.current > 0 && trail.current[to]) || "#/";
+    window.history.replaceState({ ...(window.history.state as object | null), depth: to }, "", target);
+    window.dispatchEvent(new HashChangeEvent("hashchange")); // replaceState fires none: tell the router
   };
 }
 

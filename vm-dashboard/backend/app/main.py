@@ -697,7 +697,12 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
     if FRONTEND_DIST.is_dir():
         @app.get("/vm/{path:path}", include_in_schema=False)
         def dashboard(path: str):
-            return FileResponse(file_in(FRONTEND_DIST, path) or FRONTEND_DIST / "index.html")  # its routes are #/...
+            file = file_in(FRONTEND_DIST, path)
+            if file and file.parent.name == "assets":  # built scripts and styles: a new build gives them new names
+                return FileResponse(file)
+            # index.html (for every #/... route too) names the current build's scripts: checked on every load, so a
+            # rebuilt UI shows at once instead of an old copy the browser kept
+            return FileResponse(file or FRONTEND_DIST / "index.html", headers=REVALIDATE)
 
     @app.get("/office", include_in_schema=False)
     def office_root():
