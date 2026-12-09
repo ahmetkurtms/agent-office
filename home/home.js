@@ -33,22 +33,23 @@
   const vmHash = page => '#' + (page || '/');
 
   /* ---------- which tools may open ---------- */
-  const TABS = ['home', 'vm', 'sync', 'office'];
+  const TABS = ['home', 'vm', 'sync', 'office', 'connections'];
   const GATED = { vm:'VM Dashboard', sync:'Test Case Sync' }; // tab -> name; the others need no connection
   // which connections each gated tool uses: when one changes, the tool's frame is loaded again with it
-  const USES = { navify:'vm', azure_devops:'sync', retina:'sync', codebase:'sync' };
+  const USES = { navify:'vm', azure_devops:'sync', retina:'sync' };
   let access = null; // GET /api/tools; null: not known (yet), or the server is not running
-  let scrollTo = null; // a connection card to show once the Home tab has drawn them
+  let wantStep = null; // a connection to show in the setup guide once the Home tab has drawn it (from a locked tab)
 
   async function refreshAccess() {
     try { access = await call('GET', '/api/tools'); } catch { access = null; }
     document.querySelectorAll('.tab').forEach(a => {
       const t = a.dataset.tab, locked = !!GATED[t] && !(access && access[t] && access[t].ready);
       a.classList.toggle('locked', locked);
-      if (locked) a.title = GATED[t] + (access ? ': connect ' + (access[t].needs.map(n => n.name).join(' and ') || 'it') + ' on Home first' : ': the app\'s server is not running');
+      if (locked) a.title = GATED[t] + (access ? ': connect ' + (access[t].needs.map(n => n.name).join(' and ') || 'it') + ' first (Home has a setup guide)' : ': the app\'s server is not running');
       else a.removeAttribute('title');
     });
     renderToolCards();
+    if (setup.open && setup.step === STEPS.length) renderSetup(); // the guide's last page: which tools open now
     return access;
   }
   const isOpen = tab => !GATED[tab] || !!(access && access[tab] && access[tab].ready);
@@ -80,7 +81,7 @@
     if (!open) renderLocked(tab);
     const panel = document.querySelector(`.panel[data-panel="${tab}"]`);
     document.title = panel && panel.dataset.title ? 'UltraCU · ' + panel.dataset.title : 'UltraCU';
-    if (tab === 'home') refreshHome();
+    if (tab === 'home' || tab === 'connections') refreshHome();
   }
   /** A tool's frame. The VM Dashboard's page is kept in the address (#vm/...), so a reload or a bookmark opens it again. */
   function frameFor(panel, src) {
@@ -111,11 +112,11 @@
     $('locked-text').textContent = !access
       ? 'The app\'s server is not running. Start it with start.bat (Mac: ./start.command) and open http://127.0.0.1:8000.'
       : a.available === false ? 'The test-case-sync folder is missing next to vm-dashboard.'
-      : 'Connect ' + (a.needs.length > 1 ? 'them' : 'it') + ' once on the Home page: the connection is saved on this computer and ' + GATED[tab] + ' opens here as soon as it works.';
+      : 'Connect ' + (a.needs.length > 1 ? 'them' : 'it') + ' once: the setup guide on Home says where to get ' + (a.needs.length > 1 ? 'each' : 'it') + '. The connection is saved on this computer and ' + GATED[tab] + ' opens here as soon as it works.';
     $('locked-needs').replaceChildren(...(a ? a.needs : []).map(n => el('li', {}, el('b', {}, n.name), ': ' + n.why)));
     const first = a && a.needs[0];
     $('locked-go').hidden = !first;
-    $('locked-go').onclick = () => { scrollTo = first && first.id; };
+    $('locked-go').onclick = () => { wantStep = first && first.id; };
   }
 
   // the VM Dashboard's theme choice applies here too, also when changed in its tab
@@ -132,7 +133,7 @@
     const m = Math.round((Date.now() - Date.parse(iso)) / 60000);
     return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago';
   };
-  const needsLine = a => el('span', { className:'dot', style:'--c:var(--warning)' }, 'Connect ' + a.needs.map(n => n.name).join(' and ') + ' below to open it');
+  const needsLine = a => el('span', { className:'dot', style:'--c:var(--warning)' }, 'Connect ' + a.needs.map(n => n.name).join(' and ') + ' to open it');
 
   let vmOverview = null; // the last /api/overview (undefined: not reachable)
   async function loadVmSummary() {
@@ -162,12 +163,11 @@
     const a = access.sync;
     if (a.available === false) { box.replaceChildren(el('span', { className:'muted' }, 'Not installed: the test-case-sync folder is missing')); return; }
     if (!a.ready) { box.replaceChildren(needsLine(a)); return; }
-    const c = state.creds, azdo = c && c.azure_devops, code = c && c.codebase;
+    const c = state.creds, azdo = c && c.azure_devops;
     const pick = (v, f) => v && (v[f] || v.defaults[f]);
     box.replaceChildren(
       el('span', { className:'dot', style:'--c:var(--healthy)' }, 'Ready'),
       azdo ? el('span', { className:'muted' }, 'Azure DevOps ' + pick(azdo, 'project')) : null,
-      code ? el('span', { className:'muted' }, 'codebase ' + pick(code, 'repo') + '@' + pick(code, 'branch')) : null,
     );
   }
   function renderToolCards() { renderVmCard(); renderSyncCard(); }
@@ -182,7 +182,7 @@
       const models = !ai ? null
         : ai.copilot.ready ? el('span', { className:'dot', style:'--c:var(--healthy)' }, 'Models: Copilot' + (keys ? ' + ' + keys + ' API key' + (keys > 1 ? 's' : '') : ''))
         : keys ? el('span', { className:'dot', style:'--c:var(--healthy)' }, 'Models: ' + keys + ' API key' + (keys > 1 ? 's' : ''))
-        : el('span', { className:'dot', style:'--c:var(--warning)' }, 'Connect a model below');
+        : el('span', { className:'dot', style:'--c:var(--warning)' }, 'Connect a model under Connections');
       box.replaceChildren(el('span', {}, agents.length + ' agents in ' + rooms.size + ' rooms'), models, el('span', { className:'muted' }, 'demo data'));
     } catch {
       box.replaceChildren(el('span', { className:'muted' }, 'Not available'));
@@ -210,8 +210,6 @@
         { name:'cf_token', label:'CF_Authorization cookie (only when Retina is behind Cloudflare Access)', secret:true, more:true,
           help:'Log in to Retina in the browser, then DevTools › Application › Cookies › CF_Authorization. It expires: paste a new one when Retina asks for it.' },
       ] },
-    { id:'codebase', name:'Codebase', use:'Test Case Sync: the test cases on the branch, read from Azure DevOps with its token above.',
-      fields:[ { name:'repo', label:'Repository' }, { name:'branch', label:'Branch' }, { name:'path', label:'Test folder' } ] },
   ];
   // The Agent Office's models (shown under "AI models"): GitHub Copilot has its own card (githubCard), the keys these
   const AI_SERVICES = [
@@ -314,7 +312,6 @@
 
   function credPill(svc, v) {
     const check = v.check;
-    if (svc.id === 'codebase') return v.saved_at ? pill('Saved', 'ok') : pill('Defaults');
     if (!v.complete) return v.saved_at ? pill('Incomplete', 'warn') : pill('Not connected');
     if (!check) return pill('Saved', 'warn');
     if (svc.id === 'retina' && check.state === 'ok' && cfExpired()) return pill('Sign-in expired', 'bad');
@@ -328,13 +325,11 @@
     const cf = state.cf;
     if (svc.id === 'retina') return (v.user && v.secret_set ? v.user : 'CB_AUTH_TOKEN') + ' @ ' + host(val('url'))
       + (v.cf_token_set ? ' · Cloudflare cookie saved' : cf && cf.in_use && cf.signed_in ? ' · signed in to Cloudflare' + (cf.expires_at ? ' until ' + new Date(cf.expires_at).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' }) : '') : '');
-    if (svc.id === 'codebase') return val('repo') + '@' + val('branch') + ' ' + val('path') + (v.saved_at ? '' : ' (defaults)');
     return 'API key saved' + (v.check && v.check.checked_at ? ' · checked ' + ago(v.check.checked_at) : '');
   }
-  // working: the service accepted it (the codebase has nothing to check: its defaults or saved values will do)
+  // working: the service accepted it
   const cfExpired = () => !!(state.cf && state.cf.in_use && !state.cf.signed_in);
-  const credWorking = (svc, v) => svc.id === 'codebase' ? !!state.creds
-    : !!(v.complete && v.check && v.check.state === 'ok') && !(svc.id === 'retina' && cfExpired());
+  const credWorking = (svc, v) => !!(v.complete && v.check && v.check.state === 'ok') && !(svc.id === 'retina' && cfExpired());
 
   /** Retina behind Cloudflare Access: sign in with cloudflared (the browser opens once) instead of pasting the cookie. */
   function cloudflareBlock(v) {
@@ -395,7 +390,7 @@
       main.push(el('details', { className:'more', open:anySaved }, el('summary', {}, 'More options' + (anySaved ? ' (in use)' : '')), ...more));
     }
     const m = message(), save = el('button', { className:'btn primary', type:'button' }, 'Save');
-    const recheck = el('button', { className:'btn', type:'button', hidden:!(v.complete && svc.id !== 'codebase') }, 'Check again');
+    const recheck = el('button', { className:'btn', type:'button', hidden:!v.complete }, 'Check again');
     const remove = el('button', { className:'btn link', type:'button', hidden:!v.saved_at }, 'Remove');
     const buttons = [save, recheck, cancelButton(svc.id, working), remove];
     if (v.check && v.check.state !== 'ok') say(m, v.check.message, v.check.state === 'rejected');
@@ -405,7 +400,7 @@
     const report = view => { // what the service said to the saved values
       const c = view.check, mm = msgOf(svc.id);
       if (c) say(mm, c.state === 'ok' ? 'Connected: ' + svc.name + ' accepted it.' : c.message, c.state === 'rejected');
-      else if (svc.id !== 'codebase' && !view.complete) say(mm, svc.id === 'retina' ? 'Saved. Add the user name and password (or a CB_AUTH_TOKEN) to connect.' : 'Saved. Add the token to connect.', true);
+      else if (!view.complete) say(mm, svc.id === 'retina' ? 'Saved. Add the user name and password (or a CB_AUTH_TOKEN) to connect.' : 'Saved. Add the token to connect.', true);
       else say(mm, 'Saved.');
     };
     save.onclick = () => busy(buttons, async () => {
@@ -415,7 +410,7 @@
         if (f.secret) { if (val) body[f.name] = val; } // empty: keep the saved one
         else body[f.name] = val.trim(); // empty: back to the default
       }
-      if (svc.id !== 'codebase') say(m, 'Checking with ' + svc.name + '…');
+      say(m, 'Checking with ' + svc.name + '…');
       try {
         const view = await call('PUT', '/api/credentials/' + svc.id, body);
         if (credWorking(svc, view)) editing.delete(svc.id); // accepted: back to the short card
@@ -513,7 +508,192 @@
     return card('GitHub Copilot', 'Agent Office: Claude, Gemini and GPT models through your Copilot licence.', p, [signBox, tokBox], buttons, m);
   }
 
+  /* ---------- first-time setup: one connection at a time, each with where to get it ---------- */
+  // Reuses the cards above (same saving and checking); the regular sections are hidden while it is open.
+  const SETUP_KEY = 'setup-closed'; // once closed, the guide no longer opens by itself (the banner and "Step-by-step guide" do)
+  const setupClosed = () => { try { return localStorage.getItem(SETUP_KEY) === '1'; } catch { return false; } };
+  const setup = { open:false, step:0, decided:false, focus:false };
+  const b = text => el('b', {}, text), code = text => el('code', {}, text);
+  const ext = (href, text) => el('a', { href, target:'_blank', rel:'noopener' }, text);
+  const retinaWeb = () => { // the Retina web page, from the API address
+    const v = state.creds && state.creds.retina, url = v && (v.url || v.defaults.url);
+    try { return new URL(url).origin; } catch { return null; }
+  };
+  const STEPS = [
+    { id:'navify', name:'Navify', opens:'VM Dashboard',
+      why:'Opens the VM Dashboard. It lists the team\'s VMs you can add, and keeps their kubeconfigs renewed so you never download one by hand.',
+      how:() => [
+        ['Open the ', b('Navify Control Plane Console'), ' in your browser and sign in.'],
+        ['Go to ', b('Tokens'), ' and click ', b('Create Token'), '.'],
+        ['Copy the token. It starts with ', code('na-cpapi-'), '.'],
+        ['Paste it here and click ', b('Connect'), '. Navify is asked for your VMs straight away.'],
+      ],
+      note:'When the token expires, the Home page says so: create a new one the same way.',
+      card:navifyCard },
+    { id:'azure_devops', name:'Azure DevOps', opens:'Test Case Sync',
+      why:'Test Case Sync reads the pipeline runs, their Allure results and logs, and the codebase from Azure DevOps.',
+      how:() => [
+        ['Open ', ext(PAT_LINK, 'Azure DevOps › User settings › Personal access tokens'), '.'],
+        ['Click ', b('New Token'), '. Give it a name (e.g. UltraCU), choose the organization ', b('diaitads'), ', and pick an expiry date.'],
+        ['Under Scopes choose ', b('Custom defined'), ' and tick ', b('Build: Read'), ', ', b('Code: Read'), ' and ', b('Test Management: Read'), '. If one is not listed, click ', b('Show all scopes'), '.'],
+        ['Click ', b('Create'), ' and copy the token right away: Azure DevOps shows it only once.'],
+        ['Paste it here and click ', b('Save'), '.'],
+      ],
+      note:'The organization URL and project are already filled in for the team. Change them only if yours differ.',
+      card:() => credCard(SERVICES[0]) },
+    { id:'retina', name:'Retina', opens:'Test Case Sync',
+      why:'Test Case Sync compares the pipelines\' results with the test runs uploaded to Retina.',
+      how:() => {
+        const web = retinaWeb();
+        return [
+          ['Enter the user name and password you sign in to ', web ? ext(web, 'Retina') : 'Retina', ' with, and click ', b('Save'), '.'],
+          ['Have a ', code('CB_AUTH_TOKEN'), ' instead? Put it under ', b('More options'), ' and leave the password empty.'],
+          ['Retina is behind Cloudflare Access. If it asks for a sign-in, a ', b('Sign in with Cloudflare'), ' button appears here: your browser opens once, and the sign-in is renewed by itself after that.'],
+          ['That button needs cloudflared, installed once with ', code('winget install --id Cloudflare.cloudflared'), '. Without it, sign in to Retina in your browser and copy the ', code('CF_Authorization'), ' cookie (DevTools › Application › Cookies) into More options.'],
+        ];
+      },
+      card:() => credCard(SERVICES[1]) },
+    { id:'github', name:'GitHub Copilot', opens:'Agent Office', optional:true,
+      why:'Optional: the VM Dashboard and Test Case Sync do not need it. The Agent Office\'s agents use Claude, Gemini and GPT through your Copilot licence.',
+      how:() => [
+        ['Easiest: click ', b('Sign in with GitHub'), '. Your browser opens GitHub, and you type the one-time code shown here.'],
+        ['That needs the GitHub CLI, installed once with ', code('winget install --id GitHub.cli'), '. Reload this page afterwards.'],
+        ['Or create a ', ext('https://github.com/settings/personal-access-tokens/new', 'fine-grained personal access token'), ' with ', b('Permissions › Account › Copilot Requests'), ', and paste it here. Classic ', code('ghp_'), ' tokens do not work with Copilot.'],
+        ['No Copilot licence? Add an Anthropic, Google or OpenAI API key later, under Connections › AI models.'],
+      ],
+      card:githubCard },
+  ];
+  const navifyNeeded = () => !!(state.navify && state.navify.available);
+  function stepDone(st) {
+    if (st.id === 'navify') return !!state.navify && (!navifyNeeded() || !!(state.navify.token && state.navify.token.state === 'ok'));
+    const v = state.creds && state.creds[st.id];
+    if (!v) return false;
+    if (st.id === 'github') return !!(v.complete && v.check && v.check.state === 'ok');
+    return credWorking(SERVICES.find(s => s.id === st.id), v);
+  }
+  const requiredLeft = () => STEPS.filter(st => !st.optional && !stepDone(st));
+
+  function goStep(i) {
+    setup.step = Math.max(0, Math.min(STEPS.length, i)); setup.focus = true;
+    renderConnections();
+    $('panel-home').scrollTop = 0;
+  }
+  function openSetup(i) { // the guide is on Home: from Connections, go there
+    setup.open = true; setup.step = i == null ? Math.max(0, STEPS.indexOf(requiredLeft()[0])) : i; setup.focus = true;
+    if (route().tab !== 'home') location.hash = '#home'; else goStep(setup.step);
+  }
+  function closeSetup() {
+    try { localStorage.setItem(SETUP_KEY, '1'); } catch {}
+    setup.open = false; renderConnections();
+    $('panel-home').scrollTop = 0;
+  }
+  $('setup-open').onclick = () => openSetup(); // at the first connection still missing (all there: the first)
+
+  function renderSetup() {
+    const i = setup.step, st = STEPS[i];
+    const stepper = el('ol', { className:'stepper' },
+      ...STEPS.map((s, k) => {
+        const done = stepDone(s), btn = el('button', { type:'button', className:'step' + (k === i ? ' current' : '') + (done ? ' done' : ''),
+          'aria-current':k === i ? 'step' : null, title:done ? 'Connected' : null },
+          el('span', { className:'step-num' }, done ? '' : String(k + 1)), el('span', {}, s.name), s.optional ? el('span', { className:'step-opt' }, 'optional') : null);
+        btn.onclick = () => goStep(k);
+        return el('li', {}, btn);
+      }),
+      el('li', {}, (() => {
+        const btn = el('button', { type:'button', className:'step' + (i === STEPS.length ? ' current' : ''), 'aria-current':i === STEPS.length ? 'step' : null },
+          el('span', { className:'step-num' }, '★'), el('span', {}, 'Finish'));
+        btn.onclick = () => goStep(STEPS.length);
+        return btn;
+      })()));
+    const head = el('div', { className:'setup-head' },
+      el('div', {}, el('h1', {}, 'Set up your connections'),
+        el('p', {}, 'One at a time. Each is saved on this computer only (never sent anywhere else), so you do this once and every tool uses it from here.')),
+      el('button', { className:'btn link', type:'button', onclick:closeSetup }, 'Close the guide'));
+
+    let body, nav;
+    if (!st) { // the end: what is connected, what is left, and the tools
+      const left = requiredLeft();
+      const rows = STEPS.map((s, k) => {
+        const done = stepDone(s), notNeeded = s.id === 'navify' && state.navify && !navifyNeeded();
+        const fix = done ? null : el('button', { className:'btn', type:'button', onclick:() => goStep(k) }, 'Connect');
+        return el('li', {},
+          el('div', {}, el('b', {}, s.name), el('span', { className:'muted' }, ' · for ' + s.opens)),
+          done ? pill(notNeeded ? 'Not needed (demo data)' : 'Connected', 'ok') : pill(s.optional ? 'Skipped (optional)' : 'Not connected yet', s.optional ? '' : 'warn'),
+          fix);
+      });
+      const tool = (tab, name) => isOpen(tab)
+        ? el('a', { className:'btn', href:'#' + tab }, 'Open ' + name + ' →')
+        : el('span', { className:'btn', 'aria-disabled':'true', title:'Connect ' + (access && access[tab] ? access[tab].needs.map(n => n.name).join(' and ') : 'it') + ' first' }, name + ' (locked)');
+      body = el('div', { className:'setup-guide setup-end' },
+        el('h2', {}, left.length ? 'Almost there' : 'You\'re all set'),
+        el('p', { className:'setup-why' }, left.length
+          ? 'Still to connect: ' + left.map(s => s.name).join(' and ') + '. The tools that need ' + (left.length > 1 ? 'them' : 'it') + ' stay locked until then; you can come back here any time from Home or the Connections tab.'
+          : 'Everything is saved on this computer. To change something later, or when a token expires, go to the Connections tab.'),
+        el('ul', { className:'setup-list' }, ...rows),
+        el('div', { className:'setup-tools' }, tool('vm', 'VM Dashboard'), tool('sync', 'Test Case Sync'), el('a', { className:'btn', href:'#office' }, 'Open Agent Office →')));
+      const back = el('button', { className:'btn', type:'button', onclick:() => goStep(STEPS.length - 1) }, '← Back');
+      nav = el('div', { className:'setup-nav' }, back, el('span', { className:'grow' }),
+        el('button', { className:'btn primary', type:'button', onclick:closeSetup }, 'Go to the Home page'));
+    } else {
+      const done = stepDone(st), skipped = st.id === 'navify' && state.navify && !navifyNeeded();
+      const c = skipped
+        ? el('article', { className:'conn compact' }, el('div', { className:'conn-head' }, el('h3', {}, 'Navify'), pill('Not needed', 'ok')),
+            el('p', { className:'conn-detail' }, 'The VM Dashboard runs on demo data here, so it needs no Navify token.'))
+        : st.card();
+      c.dataset.conn = st.id;
+      const guide = el('div', { className:'setup-guide' },
+        el('p', { className:'setup-kicker' }, 'Step ' + (i + 1) + ' of ' + STEPS.length + ' · for ' + st.opens + (st.optional ? ' · optional' : '')),
+        el('h2', {}, 'Connect ' + st.name),
+        el('p', { className:'setup-why' }, st.why),
+        el('h3', {}, 'Where to get it'),
+        el('ol', { className:'setup-how' }, ...st.how().map(parts => el('li', {}, ...parts))),
+        st.note ? el('p', { className:'setup-note' }, st.note) : null);
+      body = el('div', { className:'setup-step' }, guide, el('div', { className:'setup-card' }, c));
+      const nextName = STEPS[i + 1] ? STEPS[i + 1].name : 'Finish';
+      const back = el('button', { className:'btn', type:'button', hidden:i === 0, onclick:() => goStep(i - 1) }, '← Back');
+      const next = el('button', { className:'btn' + (done ? ' primary' : ''), type:'button', onclick:() => goStep(i + 1) },
+        done ? 'Next: ' + nextName + ' →' : st.optional ? 'Skip: I\'ll do it later' : 'Skip for now');
+      nav = el('div', { className:'setup-nav' }, back, el('span', { className:'grow' }),
+        done ? null : el('span', { className:'muted setup-hint' }, st.optional ? '' : st.opens + ' stays locked until this is connected.'), next);
+    }
+    $('setup').replaceChildren(head, stepper, body, nav);
+    if (setup.focus) { // after moving to a step: its first empty field, ready to paste into
+      setup.focus = false;
+      const inputs = [...$('setup').querySelectorAll('.setup-card input:not([disabled])')];
+      const input = inputs.find(x => !x.value && x.offsetParent) || inputs[0]; // not a pre-filled address, nor one under More options
+      if (input) input.focus({ preventScroll:true });
+      else { const next = $('setup').querySelector('.setup-nav .btn.primary'); if (next) next.focus({ preventScroll:true }); }
+    }
+  }
+  /** On the regular Home page while something the tools need is missing: back to the guide. */
+  function renderBanner() {
+    const box = $('setup-banner'), left = state.creds ? requiredLeft() : [];
+    box.hidden = state.offline || !left.length;
+    if (box.hidden) return;
+    const done = STEPS.filter(s => !s.optional).length - left.length;
+    box.replaceChildren(
+      el('p', {}, el('b', {}, 'Finish setting up: '), done + ' of ' + (done + left.length) + ' connected. Still to connect: ' + left.map(s => s.name).join(', ') + '.'),
+      el('button', { className:'btn primary', type:'button', onclick:() => openSetup() }, 'Continue setup'));
+  }
+
   function renderConnections() {
+    if (state.offline) setup.open = false; // nothing can be saved: the regular page says why
+    if (wantStep && !state.offline) {
+      const i = STEPS.findIndex(st => st.id === wantStep);
+      if (i >= 0) { setup.open = true; setup.step = i; setup.focus = true; }
+    }
+    wantStep = null;
+    // the guide on Home, or the cards under Connections: one card per connection on the page, so msgOf finds the one shown
+    const guide = setup.open && route().tab !== 'connections';
+    document.querySelectorAll('#panel-home [data-main]').forEach(x => { x.hidden = guide; });
+    $('setup').hidden = !guide;
+    if (guide) {
+      $('connections').replaceChildren(); $('ai-connections').replaceChildren();
+      renderSetup();
+      return;
+    }
+    $('setup').replaceChildren();
+    renderBanner();
     const navify = navifyCard(); navify.dataset.conn = 'navify';
     $('connections').replaceChildren(navify, ...SERVICES.map(s => { const c = credCard(s); c.dataset.conn = s.id; return c; }));
     const github = githubCard(); github.dataset.conn = 'github';
@@ -525,31 +705,27 @@
     const done = [state.navify && state.navify.token && state.navify.token.state === 'ok',
       ...['azure_devops', 'retina'].map(id => c[id] && c[id].complete && c[id].check && c[id].check.state === 'ok')].filter(Boolean).length;
     $('conn-summary').textContent = state.offline ? '' : done + ' of 3 connected';
-    if (scrollTo) { // came from a locked tab: show the card to fill in
-      const target = document.querySelector(`[data-conn="${scrollTo}"]`);
-      scrollTo = null;
-      if (target) {
-        target.scrollIntoView({ behavior:'smooth', block:'center' });
-        target.classList.add('flash'); setTimeout(() => target.classList.remove('flash'), 1600);
-        const input = target.querySelector('input:not([disabled])'); if (input) input.focus({ preventScroll:true });
-      }
-    }
   }
   async function refreshConnections() {
     const [navify, creds, cf, gh] = await Promise.allSettled([call('GET', '/api/navify/status'), call('GET', '/api/credentials'),
       call('GET', '/api/cloudflare/status'), call('GET', '/api/github/status')]);
     state = { navify:navify.value || null, creds:creds.value || null, cf:cf.value || null, gh:gh.value || null, offline:creds.status === 'rejected' };
+    if (!setup.decided && !state.offline) { // the first time: the guide opens by itself until it is closed once
+      setup.decided = true;
+      const todo = STEPS.findIndex(st => !st.optional && !stepDone(st));
+      if (todo >= 0 && !setupClosed()) { setup.open = true; setup.step = todo; setup.focus = true; }
+    }
     renderConnections();
   }
 
   let lastHome = 0;
   function refreshHome() {
-    if (Date.now() - lastHome < 2000) { if (scrollTo) renderConnections(); return; }
+    if (Date.now() - lastHome < 2000) { renderConnections(); return; } // Home <-> Connections: the cards move with you
     lastHome = Date.now();
     loadVmSummary(); loadOfficeSummary();
     refreshConnections().then(refreshAccess);
   }
-  setInterval(() => { if (!$('panel-home').hidden) { lastHome = 0; loadVmSummary(); refreshAccess(); } }, 60000);
+  setInterval(() => { if (!$('panel-home').hidden || !$('panel-connections').hidden) { lastHome = 0; loadVmSummary(); refreshAccess(); } }, 60000);
   // which tabs are open is known before the first one is shown (a link straight to #sync must not flash the tool)
   refreshAccess().finally(showTab);
 })();

@@ -93,9 +93,9 @@ def test_sync_tool_uses_saved_connections(api, clients):
     assert (s.code_repo, s.code_branch, s.code_path) == ("nxa-test-automation", "main", "/test/E2E")
 
     api.put("/api/credentials/retina", json={"token": "Y2I6dG9r", "cf_token": "cf", "url": "https://r.example/cb/api/v3"})
-    api.put("/api/credentials/codebase", json={"branch": "release"})
     assert s.retina_auth == "Basic " + "bWU6IHB3IA=="  # user + password still win over the token when both are saved
-    assert s.cf_access_token == "cf" and s.retina_web == "https://r.example/cb" and s.code_branch == "release"
+    assert s.cf_access_token == "cf" and s.retina_web == "https://r.example/cb"
+    assert (s.code_repo, s.code_branch, s.code_path) == ("nxa-test-automation", "main", "/test/E2E")  # its own, unchanged
 
     config = api.get("/sync/api/config").json()
     assert config["managed"] is True and config["azdoConfigured"] and config["retinaConfigured"]

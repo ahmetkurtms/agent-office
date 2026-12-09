@@ -70,11 +70,11 @@ def test_vm_page_needs_navify(api):
 
 def test_credentials_saved_but_secret_never_returned(api, tmp_path):
     views = api.get("/api/credentials").json()
-    assert set(views) == {"azure_devops", "retina", "codebase", "github", "anthropic", "gemini", "openai"}
+    assert set(views) == {"azure_devops", "retina", "github", "anthropic", "gemini", "openai"}  # no codebase: Test Case Sync's own
     assert views["retina"]["user"] is None and views["retina"]["secret_set"] is False and views["retina"]["token_set"] is False
     assert views["retina"]["defaults"]["url"] == "https://retina.roche.com/cb/api/v3"
     assert views["azure_devops"]["defaults"] == {"url": "https://dev.azure.com/diaitads", "project": "Nexus-Automation"}
-    assert views["codebase"]["complete"] is True and views["azure_devops"]["complete"] is False
+    assert views["azure_devops"]["complete"] is False
 
     r = api.put("/api/credentials/azure_devops", json={"url": "https://dev.azure.com/team/", "project": "P", "secret": "pat-123"})
     assert r.status_code == 200
@@ -90,10 +90,9 @@ def test_credentials_saved_but_secret_never_returned(api, tmp_path):
     # "" removes a value (a field with a default goes back to it); DELETE forgets the service
     view = api.put("/api/credentials/azure_devops", json={"secret": "", "project": ""}).json()
     assert view["secret_set"] is False and view["project"] is None and view["complete"] is False
-    api.put("/api/credentials/codebase", json={"branch": "dev", "path": "test/E2E"})
-    assert api.get("/api/credentials").json()["codebase"]["path"] == "/test/E2E"
-    assert api.delete("/api/credentials/codebase").status_code == 200
-    assert api.get("/api/credentials").json()["codebase"]["branch"] is None
+    api.put("/api/credentials/retina", json={"user": "me"})
+    assert api.delete("/api/credentials/retina").status_code == 200
+    assert api.get("/api/credentials").json()["retina"]["user"] is None
 
 
 def test_credentials_refused(api):
@@ -101,7 +100,7 @@ def test_credentials_refused(api):
     assert api.put("/api/credentials/retina", json={"url": "ftp://x"}).status_code == 400
     assert api.put("/api/credentials/retina", json={"other": 1}).status_code == 422
     assert api.put("/api/credentials/azure_devops", json={"user": "me"}).status_code == 400  # not one of its fields
-    assert api.put("/api/credentials/codebase", json={"secret": "x"}).status_code == 400
+    assert api.put("/api/credentials/codebase", json={"branch": "x"}).status_code == 422  # no longer set here
     # not JSON (e.g. a plain form post): FastAPI already refuses the body before the 415 check runs
     assert api.put("/api/credentials/retina", content="secret=x", headers={"content-type": "text/plain"}).status_code in (415, 422)
     # another website cannot change them (the app's same-origin check)
