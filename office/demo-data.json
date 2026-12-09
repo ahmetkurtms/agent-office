@@ -1,11 +1,11 @@
 {
-  "_note": "Demo data, entirely made up. Loaded with ?demo=1; no backend requests are made. Two offices (Dev, Test) with the six workflow areas from docs/WORKFLOW.md; the CEO room is shared. Room order = layout: first three in the back row, last three in the front row.",
+  "_note": "Demo data, entirely made up. Loaded with ?demo=1; no backend requests are made. One office: the CEO in the middle, the Dev team's six rooms (the workflow areas in docs/WORKFLOW.md) along the back long side, the Test team's six along the front, in this order.",
   "settings": {
     "user": "",
     "brand": "UltraCU",
-    "offices": [
-      { "id": "dev", "name": "Dev office" },
-      { "id": "test", "name": "Test office" }
+    "teams": [
+      { "id": "dev", "name": "Dev team" },
+      { "id": "test", "name": "Test team" }
     ],
     "wall_images": [
       { "src": "assets/accenture-logo.png", "label": "Accenture" },
@@ -23,18 +23,18 @@
     ]
   },
   "rooms": [
-    { "id": "dev-retina", "name": "Retina", "office": "dev", "theme": "retina" },
-    { "id": "dev-azure", "name": "Azure DevOps", "office": "dev", "theme": "azure-devops" },
-    { "id": "dev-codebase", "name": "Codebase", "office": "dev", "theme": "codebase" },
-    { "id": "dev-dashboard", "name": "Dashboard", "office": "dev", "theme": "dashboard" },
-    { "id": "dev-feature", "name": "New Feature", "office": "dev", "theme": "new-feature" },
-    { "id": "dev-coverage", "name": "Code Coverage", "office": "dev", "theme": "code-coverage" },
-    { "id": "test-retina", "name": "Retina", "office": "test", "theme": "retina" },
-    { "id": "test-azure", "name": "Azure DevOps", "office": "test", "theme": "azure-devops" },
-    { "id": "test-codebase", "name": "Codebase", "office": "test", "theme": "codebase" },
-    { "id": "test-dashboard", "name": "Dashboard", "office": "test", "theme": "dashboard" },
-    { "id": "test-feature", "name": "New Feature", "office": "test", "theme": "new-feature" },
-    { "id": "test-coverage", "name": "Test Coverage", "office": "test", "theme": "code-coverage" }
+    { "id": "dev-retina", "name": "Retina", "team": "dev", "theme": "retina" },
+    { "id": "dev-azure", "name": "Azure DevOps", "team": "dev", "theme": "azure-devops" },
+    { "id": "dev-codebase", "name": "Codebase", "team": "dev", "theme": "codebase" },
+    { "id": "dev-dashboard", "name": "Dashboard", "team": "dev", "theme": "dashboard" },
+    { "id": "dev-feature", "name": "New Feature", "team": "dev", "theme": "new-feature" },
+    { "id": "dev-coverage", "name": "Code Coverage", "team": "dev", "theme": "code-coverage" },
+    { "id": "test-retina", "name": "Retina", "team": "test", "theme": "retina" },
+    { "id": "test-azure", "name": "Azure DevOps", "team": "test", "theme": "azure-devops" },
+    { "id": "test-codebase", "name": "Codebase", "team": "test", "theme": "codebase" },
+    { "id": "test-dashboard", "name": "Dashboard", "team": "test", "theme": "dashboard" },
+    { "id": "test-feature", "name": "New Feature", "team": "test", "theme": "new-feature" },
+    { "id": "test-coverage", "name": "Test Coverage", "team": "test", "theme": "code-coverage" }
   ],
   "agents": [
     { "id": "ceo", "name": "CEO", "room": "ceo", "description": "The only agent you talk to; hands work to the Dev and Test offices." },
