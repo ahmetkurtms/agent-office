@@ -130,8 +130,10 @@ body.embedded .brand .logo,body.embedded #brand{display:none}
  *
  * Backend contract (everything the page calls):
  *   GET  /api/agents          → { settings:{user, brand, teams?, wall_images?, screen_images?}, rooms:[Room], agents:[Agent] }
- *        teams = [{id, name}]: the teams sharing the office (e.g. Dev team, Test team). With two teams the first team's rooms
- *          line the back long side, the second's the front long side, in the order of `rooms`, and the CEO sits in the middle.
+ *        teams = [{id, name, color?}]: the teams sharing the office (e.g. Dev team, Test team). With two teams the first team's rooms
+ *          line the back long side, the second's the front long side, in the order of `rooms`, and the CEO sits in the middle,
+ *          with each team's name written on the floor on its side. A team's rooms share its colour (color: "#rrggbb";
+ *          default steel blue for the first team, sage green for the second).
  *        wall_images / screen_images = ["assets/x.png" | {src, fit?:'contain'|'cover', label?}]
  *        pictures for the wall frames and for sleeping agents' desk screens; label = text shown while the file is missing
  *        Room = { id, name?, team?, theme? }   team: whose room it is (a room without one joins the first team); theme: look
@@ -236,6 +238,17 @@ function layoutRooms(rooms) {
   x = ceo.w / 2; right.forEach(o => { Object.assign(o, { cx:x + .8 + o.w / 2, cz:0 }); x += .8 + o.w; });
   const row = (l, dir) => { let x = -width(l) / 2; l.forEach(o => { Object.assign(o, { cx:x + o.w / 2, cz:dir * (dMid / 2 + HALL + o.d / 2) }); x += o.w + .6; }); };
   row(top, -1); row(bottom, 1);
+}
+// team colours: [base, accent]. Muted on purpose: a whole side of the office is in this colour.
+const TEAM_COLORS = [['#4f7cc0', '#f2c879'], ['#3f9a78', '#f0a98c']];   // steel blue + soft amber, sage green + soft coral
+function teamColors([base, accent = '#f2c879']) {
+  const hsl = {}; new THREE.Color(base).getHSL(hsl, THREE.SRGBColorSpace);
+  const tone = (s, l) => '#' + new THREE.Color().setHSL(hsl.h, s, l, THREE.SRGBColorSpace).getHexString();   // only the hue comes from the base
+  const step = [0, .05, -.03, .035, -.05, .02];   // neighbouring rooms a little lighter / darker
+  return {
+    room:i => ({ wall:tone(.5, .66 + step[i % 6]), floor:tone(.5, .93), rug1:tone(.48, .5 + step[i % 6]), rug2:accent }),
+    lane:tone(.5, .72), ink:tone(.5, .38),   // the strip along the team's rooms and the team name on the floor
+  };
 }
 // two teams: the first team's rooms in a row along the back long side, the second's along the front, the CEO in the middle
 function layoutTeams(rooms, [back, front]) {
@@ -411,6 +424,13 @@ ROOMS = [...new Set(['ceo', ...apiRooms.map(o => o?.id), ...placed.map(a => a.ro
     return { id, name:typeof name === 'string' ? name.slice(0, 30) : nameFromId(id) + ' team' };
   });
   if (TEAMS.length) ROOMS.forEach(o => { if (o.id !== 'ceo' && !o.team) o.team = TEAMS[0].id; });
+  // one calm hue per team instead of a colour per area, so each side reads as one team; rooms alternate lighter / darker
+  TEAMS.forEach((t, k) => {
+    const color = cfg.find(x => x?.id === t.id)?.color;
+    const [base, accent] = TEAM_COLORS[k % TEAM_COLORS.length];
+    t.colors = teamColors([typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color) ? color : base, accent]);
+    ROOMS.filter(o => o.team === t.id).forEach((o, i) => Object.assign(o, t.colors.room(i)));
+  });
   if (TEAMS.length === 2) layoutTeams(ROOMS, TEAMS);
   else layoutRooms(ROOMS);
 }
@@ -422,6 +442,7 @@ document.title = BRAND; $('brand').textContent = BRAND;
 
 /* ---------- model base + camera/light, sized from the layout bounds ---------- */
 const BB = ROOMS.reduce((k, o) => ({ x0:Math.min(k.x0, o.cx - o.w / 2), x1:Math.max(k.x1, o.cx + o.w / 2), z0:Math.min(k.z0, o.cz - o.d / 2), z1:Math.max(k.z1, o.cz + o.d / 2) }), { x0:Infinity, x1:-Infinity, z0:Infinity, z1:-Infinity });
+if (TEAMS.length === 2) BB.z0 -= 4;   // room behind the back row for its team's name (the walls hide the first ~3.4 units)
 const CENTER = new THREE.Vector3((BB.x0 + BB.x1) / 2, 0, (BB.z0 + BB.z1) / 2);
 const BASE_W = BB.x1 - BB.x0 + 6.6, BASE_D = BB.z1 - BB.z0 + 7.6;
 const SCALE = Math.max(.62, BASE_W / 50, BASE_D / 46), BIG = Math.max(1, SCALE);
@@ -430,6 +451,25 @@ box(scene, BASE_W + 1.2, .5, BASE_D + 1.2, '#d8c9b1', CENTER.x, -1.55, CENTER.z,
 softShadow(scene, BASE_W * 1.56, BASE_D * 1.61, CENTER.x + 1, CENTER.z + 3, -1.79, .8);
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(400 * BIG, 400 * BIG), new THREE.MeshStandardMaterial({ color:'#ebe2d3', roughness:1 }));
 ground.rotation.x = -Math.PI / 2; ground.position.set(CENTER.x, -1.8, CENTER.z); ground.receiveShadow = true; scene.add(ground);
+/* team sides: a strip in the team's colour along the open side of its row of rooms, and the team's name once, large and
+   see-through, along that long edge of the office: behind the back row (past its walls) and in front of the front row */
+if (TEAMS.length === 2) {
+  TEAMS.forEach((team, k) => {
+    const rooms = ROOMS.filter(o => o.team === team.id); if (!rooms.length) return;
+    const x0 = Math.min(...rooms.map(o => o.cx - o.w / 2)), x1 = Math.max(...rooms.map(o => o.cx + o.w / 2));
+    const back = Math.min(...rooms.map(o => o.cz - o.d / 2)), front = Math.max(...rooms.map(o => o.cz + o.d / 2));
+    const lane = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, HALL * .55), new THREE.MeshStandardMaterial({ color:team.colors.lane, roughness:.95 }));
+    lane.rotation.x = -Math.PI / 2; lane.position.set((x0 + x1) / 2, .015, front + HALL * .4); lane.receiveShadow = true; scene.add(lane);
+    const label = canvasTexture(2048, 160), { ctx } = label;
+    ctx.font = '700 128px "Space Grotesk"'; ctx.letterSpacing = '48px'; ctx.fillStyle = team.colors.ink; ctx.globalAlpha = .32;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(fitText(ctx, team.name.toUpperCase(), 2000), 1024, 84);
+    label.t.needsUpdate = true;
+    const w = Math.min(34, (x1 - x0) * .6), h = w * 160 / 2048;
+    const z = k ? (front + HALL * .7 + CENTER.z + BASE_D / 2) / 2 : back - 4.3 - h / 2;   // back row: past the walls' blind strip
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map:label.t, transparent:true, depthWrite:false }));
+    m.rotation.x = -Math.PI / 2; m.position.set((x0 + x1) / 2, .02, z); scene.add(m);
+  });
+}
 // a long office (two teams side by side) is seen more from the front, so its long sides run across the screen
 const WIDE = BASE_W / BASE_D > 1.6;
 OVERVIEW.target.copy(CENTER).add(new THREE.Vector3(WIDE ? 0 : .6, 0, WIDE ? 1.5 : 3.4).multiplyScalar(SCALE));
@@ -459,11 +499,11 @@ function drawFloorText(room) {
   const { ctx, t } = room.floorTex;
   ctx.clearRect(0, 0, 1024, 160);
   ctx.fillStyle = 'rgba(59,52,44,.82)';
-  ctx.font = '600 60px "Space Grotesk"';
-  ctx.letterSpacing = '4px';
-  // both teams have a Retina room and so on: the floor says whose, e.g. DEV · RETINA
-  const team = TEAMS.find(f => f.id === room.team), short = team ? team.name.replace(/\s+team$/i, '') + ' · ' : '';
-  ctx.fillText(fitText(ctx, (short + room.name).toUpperCase(), 1000), 8, 68);
+  ctx.letterSpacing = '6px'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const text = room.name.toUpperCase();   // the team is written along its side of the office
+  let size = 88;   // as large as fits, down to 48
+  do { ctx.font = '600 ' + size + 'px "Space Grotesk"'; size -= 4; } while (size >= 48 && ctx.measureText(text).width > 1000);
+  ctx.fillText(fitText(ctx, text, 1000), 512, 82);
   t.needsUpdate = true;
 }
 function floorText(room, g) {
@@ -472,7 +512,7 @@ function floorText(room, g) {
   const w = Math.min(room.w - 1.2, 9.2);
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 160 / 1024), new THREE.MeshBasicMaterial({ map:room.floorTex.t, transparent:true, depthWrite:false }));
   m.rotation.x = -Math.PI / 2;
-  m.position.set(-room.w / 2 + .6 + w / 2, .125, room.d / 2 - .85);
+  m.position.set(0, .125, room.d / 2 - .95);   // centred along the room's open side
   g.add(m);
 }
 function buildRoom(room) {

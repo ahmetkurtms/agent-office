@@ -4,8 +4,8 @@
     "user": "",
     "brand": "UltraCU",
     "teams": [
-      { "id": "dev", "name": "Dev team" },
-      { "id": "test", "name": "Test team" }
+      { "id": "dev", "name": "Dev team", "color": "#4f7cc0" },
+      { "id": "test", "name": "Test team", "color": "#3f9a78" }
     ],
     "wall_images": [
       { "src": "assets/accenture-logo.png", "label": "Accenture" },

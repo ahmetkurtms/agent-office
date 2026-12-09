@@ -131,7 +131,7 @@ and **Azure DevOps (Test)**, and both are the same script.
 
 | Topic | Decision |
 |---|---|
-| **Office layout** | One office: the CEO in the middle, the **Dev team**'s six rooms (one per area) along one long side and the **Test team**'s six along the other. The floor names each room with its team (DEV · RETINA, TEST · RETINA). |
+| **Office layout** | One office: the CEO in the middle, the **Dev team**'s six rooms (one per area) along one long side and the **Test team**'s six along the other. Each side is in its team's colour (Dev blue, Test green), with the team's name written once, faintly, along its long edge. |
 | **Triggers** | Mixed. Some work starts from the CEO, some agents run on a schedule. The UI should show each agent's trigger. |
 | **Diagram highlights** | Mean nothing. All items are equal. |
 | **Room names** | The Code Coverage area is called **Test Coverage** on the Test team's side. |
