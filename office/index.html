@@ -45,6 +45,22 @@ body.embedded .brand .logo,body.embedded #brand{display:none}
 .btn:hover{background:#fff}
 
 
+/* waiting for you: a counter in the top bar (hidden at 0) and, on click, the list */
+.pill.wait{cursor:pointer;color:var(--coral-d);background:rgba(255,122,89,.12);border-color:rgba(255,122,89,.25);font-weight:600}
+.pill.wait:hover,.pill.wait[aria-expanded="true"]{background:rgba(255,122,89,.2)}
+.waiting{position:fixed;top:70px;right:16px;width:var(--side);max-height:min(460px,calc(100% - 100px));padding:14px 16px 10px;display:flex;flex-direction:column;z-index:6;box-shadow:0 16px 48px rgba(90,70,50,.22)}
+.waiting h2{font-family:"Space Grotesk",sans-serif;font-size:16px;font-weight:600}
+.waiting p.note{font-size:12px;color:var(--muted);margin:2px 0 8px}
+.waiting ul{list-style:none;overflow:auto;min-height:0;margin:0 -6px}
+.waiting li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:9px;row-gap:2px;align-items:center;padding:8px 6px;border-radius:10px;cursor:pointer}
+.waiting li:hover{background:rgba(255,255,255,.65)}
+.waiting li .avatar{grid-row:span 2;width:22px;height:22px;font-size:11px}
+.waiting .who{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.waiting .what{grid-column:2;font-size:13px;font-weight:600;line-height:1.35}
+.waiting .done-btn{grid-row:span 2;font-size:12px;font-weight:600;padding:5px 10px;border-radius:999px;background:#fff;border:1px solid rgba(59,52,44,.12)}
+.waiting .done-btn:hover{border-color:#3f8a55;color:#3f8a55}
+.waiting .err{grid-column:2 / 4;font-size:12px;color:#b3483e}
+
 /* right column: the message feed on top, the agents below */
 .side{position:fixed;top:76px;right:16px;bottom:22px;width:var(--side);display:flex;flex-direction:column;gap:12px;z-index:3}
 .side>.glass{padding:14px 16px 8px;display:flex;flex-direction:column;min-height:0}
@@ -130,12 +146,18 @@ body.embedded .brand .logo,body.embedded #brand{display:none}
 <header class="topbar">
   <div class="brand"><div class="logo"><i></i></div><b id="brand">Agent Office</b></div>
   <div class="pill conn" id="conn" hidden></div>
+  <button class="pill wait" id="waitBtn" type="button" aria-expanded="false" aria-controls="waiting" hidden><b id="waitN">0</b> waiting for you</button>
   <div class="pill"><span class="dot" id="activeDot"></span><b id="active">0</b> working</div>
   <div class="pill"><b id="tokens">0</b> tokens today</div>
   <span class="clock" id="clock"></span>
   <button class="btn" id="overview">Overview</button>
 </header>
 
+<section class="waiting glass" id="waiting" aria-label="Waiting for you" hidden>
+  <div class="box-head"><h2>Waiting for you</h2></div>
+  <p class="note">Prepared by the agents. Nothing is merged, deleted or published until you do it; mark it done afterwards.</p>
+  <ul id="waitList"></ul>
+</section>
 <aside class="side">
   <section class="feed-box glass">
     <div class="box-head"><h2>Agent messages</h2></div>
@@ -187,6 +209,10 @@ body.embedded .brand .logo,body.embedded #brand{display:none}
  *        message       { time, from, to, text }                        agent → agent ('ceo' is an agent too)
  *        tokens        { agent, total }                                today's running total for that agent
  *        error         { time, agent, detail }
+ *        approval      { time, id, agent, title, status:'pending'|'done'|'dismissed' }   something an agent prepared that waits for
+ *                      you (open a merge request, delete old branches, publish to Retina...); pending adds it to "waiting for
+ *                      you", any other status takes it off
+ *   POST /api/approvals/<id>  {status:'done'}  → 200   you handled it; the app itself merges, deletes or publishes nothing
  */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -1020,7 +1046,7 @@ const seen = new Set();
 const runLabel = new Map();
 function handleEvent(o) {
   if (o.type === 'tokens') { if (o.agent) { TOKENS.set(o.agent, Number(o.total) || 0); tokensChanged(); } return; }
-  const key = [o.time, o.type, o.run_id, o.from, o.to, o.status, o.tool, o.detail].join('|');
+  const key = [o.time, o.type, o.run_id, o.id, o.from, o.to, o.status, o.tool, o.detail].join('|');
   if (seen.has(key)) return;
   seen.add(key);
   const time = o.time ? new Date(o.time) : new Date();
@@ -1064,6 +1090,7 @@ function handleEvent(o) {
     },
     message() { handleMessage(o, replay, false); },
     error() { feedAdd({ from:o.agent, text:'Error: ' + shorten(o.detail || '', 120), kind:'error', time }); },
+    approval() { setWaiting(o, time); },
   };
   (handlers[o.type] || (() => {}))();
 }
@@ -1163,7 +1190,7 @@ function demoBugStory(from) {
       summary:id + ' (' + b.title + '): fix suggested, ' + b.fix + '.', say:'Fix suggestion for ' + id + ' (' + b.title + ') is in ' + md + '. Please prepare the merge request.' },
     { agent:'dev-mr-writer', label:'Merge request for ' + id,
       steps:[['Read', 'file_path=' + md], ['Read', 'file_path=' + b.file], ['Write', 'file_path=mr-' + id + '.patch'], ['Write', 'file_path=mr-' + id + '.md']],
-      summary:'Merge request draft for ' + id + ' ready, not opened.', say:'Merge request draft for ' + id + ' is ready in mr-' + id + '.md. Opening it is your call.' },
+      summary:'Merge request draft for ' + id + ' ready, not opened.', approve:'Open the merge request for ' + id + ' (' + b.title + ')', say:'Merge request draft for ' + id + ' is ready in mr-' + id + '.md. Opening it is your call.' },
   ]];
 }
 const DEMO_STORIES = {
@@ -1179,7 +1206,7 @@ const DEMO_STORIES = {
     return [[{ ...scan, say:lib + ' ' + from + ' has a known high CVE; ' + to + ' fixes it. Please prepare the upgrade merge request.' },
       { agent:'dev-mr-writer', label:'Upgrade ' + lib + ' to ' + to,
         steps:[['Read', 'file_path=vulnerability-report.md'], ['Read', 'file_path=' + manifest], ['Write', 'file_path=mr-' + lib + '-' + to + '.patch']],
-        summary:'Upgrade merge request draft ready, not opened.', say:'Merge request draft to upgrade ' + lib + ' to ' + to + ' is ready. Opening it is your call.' }]];
+        summary:'Upgrade merge request draft ready, not opened.', approve:'Open the merge request: ' + lib + ' ' + from + ' → ' + to, say:'Merge request draft to upgrade ' + lib + ' to ' + to + ' is ready. Opening it is your call.' }]];
   },
   // Dev and Test: VM health from the Grafana dashboard; reports to the CEO only when something is wrong
   vm(team) {
@@ -1194,20 +1221,20 @@ const DEMO_STORIES = {
     const r = demoRun;
     return [[{ agent:'test-sync-checker', label:'Retina ↔ Azure DevOps sync',
       steps:[['Retina', 'query=test runs, last 24 h'], ['AzureDevOps', 'query=test runs, last 24 h'], ['SyncTool', 'compare=codebase, Azure DevOps, Retina'], ['Write', 'file_path=sync-report.md']],
-      summary:'3 test runs and 1 backlog item are missing on Retina.',
+      summary:'3 test runs and 1 backlog item are missing on Retina.', approve:'Publish 3 test runs and 1 backlog item to Retina',
       say:'Retina is missing 3 test runs from Azure DevOps (#' + (r - 2) + ' to #' + r + ') and 1 backlog item. List in sync-report.md; publishing them is your call.' }]];
   },
   pipeline() {
     const r = ++demoRun;
     return [[{ agent:'test-pipeline-fixer', label:'Failed pipeline #' + r,
       steps:[['AzureDevOps', 'pipeline=nightly-regression #' + r], ['Read', 'file_path=pipeline-' + r + '.log'], ['Grep', 'pattern=ERROR'], ['Write', 'file_path=pipeline-fix.md']],
-      summary:'#' + r + ' failed: the test VM image is out of date. Fix suggested.',
+      summary:'#' + r + ' failed: the test VM image is out of date. Fix suggested.', approve:'Apply the fix for pipeline #' + r + ' (update the test VM image)',
       say:'Nightly regression #' + r + ' failed because the test VM image is out of date. Suggested fix in pipeline-fix.md; applying it needs your OK.' }]];
   },
   branches() {
     return [[{ agent:'test-branch-keeper', label:'Old branches and pipelines',
       steps:[['AzureDevOps', 'query=branches and pipelines'], ['Bash', 'command=git branch -r --merged main'], ['Write', 'file_path=cleanup-list.md']],
-      summary:'14 branches and 3 pipelines idle for 90+ days.',
+      summary:'14 branches and 3 pipelines idle for 90+ days.', approve:'Delete 14 old branches and 3 pipelines (cleanup-list.md)',
       say:'14 branches and 3 pipelines have been idle for 90+ days. Nothing is deleted; the list in cleanup-list.md waits for your approval.' }]];
   },
   precheck() {
@@ -1278,6 +1305,7 @@ const demo = (() => {
     });
     later(t + 600, () => {
       emit({ type:'run_finished', run_id, agent:id, status:'ok', duration_s:(Date.now() - t0) / 1000, summary:stage.summary || '' });
+      if (stage.approve) emit({ type:'approval', id:'ap-' + run_id, agent:id, title:stage.approve, status:'pending' });
       later(1200, onDone);
     });
     return true;
@@ -1319,6 +1347,8 @@ const demo = (() => {
         before(min, { type:'run_started', run_id:'d-' + i, agent, label });
         before(min - 2, { type:'run_finished', run_id:'d-' + i, agent, status:'ok', duration_s:95, summary });
       });
+      // that morning's branch list still waits for you
+      if (findAgent('test-branch-keeper')) before(188, { type:'approval', id:'ap-d-0', agent:'test-branch-keeper', title:'Delete 12 old branches (cleanup-list.md)', status:'pending' });
       [['test-branch-keeper', 61000], ['dev-vuln-scanner', 88000], ['test-sync-checker', 74000], ['dev-vm-monitor', 23000]]
         .forEach(([id, n]) => emit({ type:'tokens', agent:id, total:n }));
       if (!AUTO) return;
@@ -1488,6 +1518,43 @@ function updateRoomNames() {
     d.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(0,-100%)`;
   });
 }
+
+/* ---------- waiting for you: what the agents prepared and only you may do (merge, delete, publish) ---------- */
+const WAITING = new Map();   // approval id -> { id, agent, title, time }
+function setWaiting(o, time) {
+  const id = typeof o.id === 'string' ? o.id.slice(0, 120) : null; if (!id) return;
+  if (o.status === 'pending' || !o.status) WAITING.set(id, { id, agent:o.agent, title:cleanText(o.title || '').slice(0, 160) || 'Needs your decision', time });
+  else WAITING.delete(id);
+  renderWaiting();
+}
+const agoText = t => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
+function renderWaiting() {
+  const items = [...WAITING.values()].sort((a, b) => b.time - a.time), n = items.length, btn = $('waitBtn');
+  $('waitN').textContent = n; btn.hidden = !n;
+  if (!n) showWaiting(false);
+  $('waitList').replaceChildren(...items.map(w => {
+    const a = findAgent(w.agent), li = el('li');
+    const done = el('button', 'done-btn', 'Done'); done.type = 'button'; done.title = 'You handled it: take it off the list';
+    done.onclick = async e => {
+      e.stopPropagation(); done.disabled = true;
+      if (!DEMO) {
+        const r = await postJSON('/api/approvals/' + encodeURIComponent(w.id), { status:'done' }).catch(() => ({ status:0, data:{} }));
+        if (r.status !== 200) { done.disabled = false; li.querySelector('.err')?.remove(); li.append(el('div', 'err', 'Could not save: ' + (r.data?.error || r.data?.detail || 'no server'))); return; }
+      }
+      setWaiting({ id:w.id, status:'done' });
+    };
+    li.append(avatar(w.agent), el('div', 'who', (a?.name || w.agent || 'Agent') + ' · ' + agoText(w.time.getTime ? w.time.getTime() : w.time)), done, el('div', 'what', w.title));
+    li.onclick = () => { const room = a && findRoom(a.room); if (room) { highlightRoom(room.id); goToRoom(room); } };
+    return li;
+  }));
+}
+function showWaiting(open) {
+  $('waiting').hidden = !open; $('waitBtn').setAttribute('aria-expanded', String(open));
+}
+$('waitBtn').onclick = e => { e.stopPropagation(); showWaiting($('waiting').hidden); };
+addEventListener('pointerdown', e => { if (!$('waiting').hidden && !$('waiting').contains(e.target) && e.target !== $('waitBtn') && !$('waitBtn').contains(e.target)) showWaiting(false); });
+addEventListener('keydown', e => { if (e.key === 'Escape') showWaiting(false); });
+setInterval(() => { if (!$('waiting').hidden) renderWaiting(); }, 60000);   // keeps "… min ago" current
 
 /* ---------- agents list: model, tokens today and what each agent does now ---------- */
 const MODELS = [
