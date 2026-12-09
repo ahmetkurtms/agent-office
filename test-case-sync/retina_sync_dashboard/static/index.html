@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Allure ↔ RETINA Sync Dashboard</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+	--bg: #0f1720; --panel: #17212c; --panel2: #1e2a37; --line: #2b3a4a; --text: #e5edf5; --muted: #8fa3b8;
+	--pipe: #4ea1ff; --retina: #b07cff; --ok: #2fbf71; --bad: #ff5c5c; --warn: #f5b942; --info: #6b7c8f;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--text); }
+  header { display: flex; align-items: center; gap: 16px; padding: 14px 24px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin: 0 12px 0 0; }
+  .conn { font-size: 12px; color: var(--muted); display: flex; gap: 12px; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
+  .controls { display: flex; gap: 8px; align-items: center; margin-left: auto; flex-wrap: wrap; }
+  input, select, button { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; font: inherit; }
+  button { cursor: pointer; } button:hover { border-color: var(--pipe); } button.primary { background: #1f5fae; border-color: #1f5fae; }
+  main { padding: 20px 24px; max-width: 1600px; margin: 0 auto; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 18px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .card .v { font-size: 24px; font-weight: 600; } .card .l { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+  .tabs button.active { background: var(--pipe); border-color: var(--pipe); color: #04101e; font-weight: 600; }
+  .run { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 10px; overflow: hidden; }
+  .run-head { display: grid; grid-template-columns: 150px 110px 150px 1fr 220px 120px 90px; gap: 10px; align-items: center; padding: 10px 14px; cursor: pointer; }
+  .run-head:hover { background: var(--panel2); }
+  .muted { color: var(--muted); } .small { font-size: 12px; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; letter-spacing: .03em; }
+  .b-formal { background: #3b2a5c; color: #d9c2ff; } .b-regular { background: #1d3a5c; color: #b9dcff; } .b-mixed, .b-unknown { background: #33404d; color: #c9d4df; }
+  .v-MATCH, .s-OK { background: #154a2e; color: #8ff0b9; } .v-MISMATCH, .v-UPLOAD_FAILED, .v-NO_ROOT_ID, .v-RETINA_ERROR, .s-ISSUES { background: #561e1e; color: #ffb3b3; }
+  .v-NOT_UPLOADED { background: #5a4313; color: #ffe0a0; } .v-SKIPPED_NO_PASSED, .v-NO_ARTIFACT, .s-EMPTY, .s-PENDING { background: #2d3946; color: #c2cfdc; }
+  .totals { display: flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
+  .totals .p { color: var(--pipe); font-weight: 600; } .totals .r { color: var(--retina); font-weight: 600; }
+  .run-body { border-top: 1px solid var(--line); padding: 12px 14px; display: none; }
+  .run.open .run-body { display: block; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+  th { font-size: 11px; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+  td.l, th.l { text-align: left; }
+  th.grp-p { color: var(--pipe); border-bottom: 2px solid var(--pipe); text-align: center; }
+  th.grp-r { color: var(--retina); border-bottom: 2px solid var(--retina); text-align: center; }
+  td.sep, th.sep { border-left: 2px solid var(--line); }
+  .delta-pos { color: var(--warn); } .delta-neg { color: var(--bad); } .delta-zero { color: var(--ok); }
+  .bar { display: flex; height: 8px; width: 140px; border-radius: 4px; overflow: hidden; background: #26313d; }
+  .bar span { display: block; height: 100%; }
+  .st-passed { background: var(--ok); } .st-failed { background: var(--bad); } .st-broken { background: var(--warn); } .st-skipped { background: var(--info); } .st-unknown { background: #4a5866; }
+  tr.cat-row { cursor: pointer; } tr.cat-row:hover td { background: var(--panel2); }
+  tr.detail td { text-align: left; background: #121b24; white-space: normal; }
+  .detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .detail-grid ul { margin: 4px 0; padding-left: 18px; max-height: 220px; overflow: auto; font-family: Consolas, monospace; font-size: 12px; }
+  .notes { color: var(--warn); font-size: 12px; margin: 4px 0; }
+  .error { background: #3a1717; border: 1px solid #6b2a2a; color: #ffc4c4; padding: 10px 14px; border-radius: 8px; margin-bottom: 12px; }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin: 6px 0 14px; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+  a { color: var(--pipe); } a.retina { color: var(--retina); }
+  .spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--muted); border-top-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Allure <span style="color:var(--pipe)">Pipeline</span> ↔ <span style="color:var(--retina)">RETINA</span> Sync</h1>
+  <div class="conn" id="conn"></div>
+  <div class="controls">
+	<input id="filter" placeholder="Pipeline name filter" size="14">
+	<button id="searchBtn">Find</button>
+	<select id="pipeline"></select>
+	<select id="top"><option>10</option><option selected>20</option><option>50</option><option>100</option></select>
+	<label class="small muted"><input type="checkbox" id="refresh"> ignore cache</label>
+	<button id="scanBtn" class="primary">Scan</button>
+	<button id="credBtn">Credentials</button>
+  </div>
+</header>
+<main>
+  <div id="error"></div>
+  <div id="creds" class="card" style="display:none;margin-bottom:16px">
+	<div style="font-weight:600;margin-bottom:8px">Credentials <span class="small muted">(kept in server memory only, never written to disk)</span></div>
+	<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+	  <input id="azdoPat" type="password" placeholder="Azure DevOps PAT (Build: Read)" size="34">
+	  <input id="retinaUser" placeholder="RETINA username" size="18">
+	  <input id="retinaPassword" type="password" placeholder="RETINA password" size="18">
+	  <span class="muted small">or</span>
+	  <input id="retinaToken" type="password" placeholder="CB_AUTH_TOKEN (base64)" size="22">
+	  <input id="retinaApi" placeholder="RETINA API base" size="34">
+	  <input id="cfAccessToken" type="password" placeholder="CF_Authorization cookie (retina.roche.com)" size="30" title="Log in to retina.roche.com in your browser, then DevTools > Application > Cookies > CF_Authorization">
+	  <button id="saveCreds" class="primary">Save</button>
+	  <button id="testCreds" title="Make one read call to each system">Test</button>
+	  <button id="clearCreds" title="Forget all credentials held by the local server">Clear</button>
+	</div>
+	<div id="credStatus" class="small" style="margin-top:8px"></div>
+	<div class="small muted" style="margin-top:6px">
+	  Azure DevOps PAT: <a href="https://dev.azure.com/diaitads/_usersSettings/tokens" target="_blank" rel="noopener">create one</a>
+	  with scopes <b>Build (Read)</b>, <b>Code (Read)</b>, <b>Test Management (Read)</b>.
+	  RETINA: your own account (or CB_AUTH_TOKEN). Everything stays on this machine, in memory; restarting the app forgets it.
+	</div>
+  </div>
+  <div id="scanStatus" class="small muted" style="margin-bottom:10px"></div>
+  <div class="cards" id="cards"></div>
+  <div class="tabs" id="tabs">
+	<button data-f="mapping" class="active">RETINA ↔ Pipeline runs</button>
+	<button data-f="all">All runs</button>
+	<button data-f="formal">Formal</button>
+	<button data-f="regular">Regular</button>
+	<button data-f="issues">With issues</button>
+	<select id="verdictFilter" style="margin-left:auto" title="Filter RETINA ↔ Pipeline rows by verdict">
+	  <option value="">Verdict: all</option>
+	  <option>MATCH</option><option>MISMATCH</option><option>RETINA_ERROR</option>
+	  <option>NOT_UPLOADED</option><option>UPLOAD_FAILED</option><option>NO_ROOT_ID</option>
+	</select>
+  </div>
+  <div class="legend">
+	<span><i class="st-passed"></i>passed</span><span><i class="st-failed"></i>failed</span><span><i class="st-broken"></i>broken / blocked</span>
+	<span><i class="st-skipped"></i>skipped</span><span><i class="st-unknown"></i>unknown</span>
+	<span>Expected = unique tests in artifact (Formal: only passed, because Formal cleanup removes the rest)</span>
+  </div>
+  <div id="runs"></div>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const state = { runs: [], reports: {}, mapping: [], loading: new Set(), filter: "mapping", config: null };
+const STATUSES = ["passed", "failed", "broken", "skipped", "unknown"];
+
+async function api(path) {
+  const r = await fetch(path);
+  const data = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
+  if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+  return data;
+}
+// Inside UltraCU (config.managed) the connections are set on its Home page: point there when one is the problem.
+const HOME_CONNECTIONS = '<a href="/#home" target="_top">Fix the connection on the Home page</a>';
+const CONNECTION_PROBLEM = /PAT|credential|Cloudflare|sign-in page|rejected/i;
+function showError(msg) {
+  const fix = msg && state.config && state.config.managed && CONNECTION_PROBLEM.test(msg) ? ` ${HOME_CONNECTIONS}.` : "";
+  $("#error").innerHTML = msg ? `<div class="error">${esc(msg)}${fix}</div>` : "";
+}
+function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+function fmtDate(s) { return s ? new Date(s).toLocaleString() : "—"; }
+function num(v) { return v === null || v === undefined ? "—" : v; }
+function formalOf(run) { const rep = state.reports[run.id]; const f = rep ? rep.formal : run.cachedFormal; return f === true ? "formal" : f === false ? "regular" : f === "mixed" ? "mixed" : "unknown"; }
+function summaryOf(run) { const rep = state.reports[run.id]; return rep ? rep.summary : run.cachedReport; }
+
+function bar(byStatus) {
+  const total = Object.values(byStatus || {}).reduce((a, b) => a + b, 0);
+  if (!total) return '<div class="bar"></div>';
+  return `<div class="bar" title="${esc(STATUSES.filter(s => byStatus[s]).map(s => `${s}: ${byStatus[s]}`).join(", "))}">` +
+	STATUSES.filter(s => byStatus[s]).map(s => `<span class="st-${s}" style="width:${(byStatus[s] / total) * 100}%"></span>`).join("") + "</div>";
+}
+function delta(d) {
+  if (d === null || d === undefined) return '<span class="muted">—</span>';
+  const cls = d === 0 ? "delta-zero" : d > 0 ? "delta-pos" : "delta-neg";
+  return `<span class="${cls}">${d > 0 ? "+" : ""}${d}</span>`;
+}
+
+async function init() {
+  try {
+	state.config = await api("api/config");
+	renderConn();
+	$("#filter").value = state.config.defaultFilter;
+	$("#retinaApi").value = state.config.retinaApi;
+	if (state.config.managed) {
+	  $("#credBtn").style.display = "none";
+	  if (!state.config.azdoConfigured || !state.config.retinaConfigured)
+		$("#error").innerHTML = `<div class="error">Azure DevOps and Retina are not both connected. ${HOME_CONNECTIONS}.</div>`;
+	} else if (!state.config.azdoConfigured || !state.config.retinaConfigured) $("#creds").style.display = "block";
+	if (state.config.azdoConfigured) await loadPipelines();
+  } catch (e) { showError(e.message); }
+  render();
+}
+
+function renderConn() {
+  const c = state.config;
+  $("#conn").innerHTML =
+	`<span><span class="dot" style="background:${c.azdoConfigured ? "var(--ok)" : "var(--bad)"}"></span>Azure DevOps (${esc(c.azdoProject)})</span>` +
+	`<span><span class="dot" style="background:${c.retinaConfigured ? "var(--ok)" : "var(--bad)"}"></span>RETINA</span>`;
+}
+
+async function saveCreds() {
+  const body = { azdoPat: $("#azdoPat").value, retinaUser: $("#retinaUser").value, retinaPassword: $("#retinaPassword").value, retinaToken: $("#retinaToken").value, retinaApi: $("#retinaApi").value, cfAccessToken: $("#cfAccessToken").value };
+  try {
+	const r = await fetch("api/credentials", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+	state.config = await r.json();
+	if (!r.ok) throw new Error(state.config.error);
+	["#azdoPat", "#retinaPassword", "#retinaToken", "#cfAccessToken"].forEach(s => { $(s).value = ""; });
+	renderConn(); showError("");
+	await testCreds();
+	if (state.config.azdoConfigured && state.config.retinaConfigured) $("#creds").style.display = "none";
+	if (state.config.azdoConfigured) await loadPipelines();
+  } catch (e) { showError(e.message); }
+}
+
+async function testCreds() {
+  $("#credStatus").textContent = "Testing...";
+  try {
+	const r = await api("api/credentials/test");
+	const line = (name, x) => `<div><span class="dot" style="background:${x.ok ? "var(--ok)" : "var(--bad)"}"></span>${name}: ${esc(x.message)}</div>`;
+	$("#credStatus").innerHTML = line("Azure DevOps", r.azdo) + line("RETINA", r.retina);
+  } catch (e) { $("#credStatus").textContent = e.message; }
+}
+
+async function clearCreds() {
+  try {
+	const r = await fetch("api/credentials/clear", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+	state.config = await r.json();
+	["#azdoPat", "#retinaUser", "#retinaPassword", "#retinaToken", "#cfAccessToken"].forEach(s => { $(s).value = ""; });
+	$("#credStatus").textContent = "Credentials cleared from memory.";
+	renderConn();
+  } catch (e) { showError(e.message); }
+}
+
+async function scan() {
+  const id = $("#pipeline").value;
+  if (!id) { showError(state.config && state.config.managed ? "Select a pipeline first (press Find)." : "Select a pipeline first (set the Azure DevOps PAT and press Find)."); return; }
+  showError("");
+  const started = Date.now();
+  $("#scanBtn").disabled = true;
+  $("#scanStatus").innerHTML = `<span class="spinner"></span> Scanning last ${$("#top").value} runs of <b>${esc($("#pipeline").selectedOptions[0].text)}</b>: timeline → upload logs → Allure artifacts → RETINA test runs…`;
+  try {
+	const data = await api(`api/scan?definitionId=${id}&top=${$("#top").value}${$("#refresh").checked ? "&refresh=1" : ""}`);
+	state.runs = data.runs;
+	state.reports = Object.fromEntries(data.runs.map(r => [r.id, r.report]));
+	state.mapping = data.mapping;
+	state.overall = data.overall;
+	$("#scanStatus").textContent = `Scanned ${data.runs.length} runs, found ${data.mapping.length} RETINA test runs in ${((Date.now() - started) / 1000).toFixed(1)}s.`;
+  } catch (e) { showError(e.message); $("#scanStatus").textContent = ""; }
+  finally { $("#scanBtn").disabled = false; render(); }
+}
+
+function renderMapping() {
+  if (!state.mapping.length) return `<p class="muted">${state.runs.length ? "No RETINA uploads found in the scanned runs." : "Press <b>Scan</b> to fetch pipeline runs and their RETINA test runs."}</p>`;
+  const verdict = $("#verdictFilter").value;
+  const items = verdict ? state.mapping.filter(m => m.verdict === verdict) : state.mapping;
+  if (!items.length) return `<p class="muted">No rows with verdict ${esc(verdict)}.</p>`;
+  const rows = items.map(m => {
+	const f = m.formal ? "formal" : "regular";
+	return `<tr>
+	  <td class="l"><a class="retina" target="_blank" href="${esc(m.retinaUrl)}">${m.retinaRunId}</a></td>
+	  <td class="l">${esc(m.retinaRunName || "—")}</td>
+	  <td class="sep l"><a target="_blank" href="${esc(m.buildUrl)}">${esc(m.buildNumber)}</a> <span class="muted small">#${m.buildId}</span></td>
+	  <td class="l small muted">${fmtDate(m.queueTime)}</td>
+	  <td class="l"><span class="badge b-${f}">${f.toUpperCase()}</span></td>
+	  <td class="l">${esc(m.category)}</td>
+	  <td class="sep"><b style="color:var(--pipe)">${num(m.expected)}</b></td>
+	  <td><b style="color:var(--retina)">${num(m.retinaTotal)}</b></td>
+	  <td>${delta(m.delta)}</td>
+	  <td class="l"><span class="badge v-${m.verdict}">${m.verdict.replace(/_/g, " ")}</span></td>
+	</tr>`;
+  }).join("");
+  return `<div class="run" style="padding:8px 12px"><table>
+	<thead>
+	  <tr><th colspan="2" class="grp-r l">RETINA test run</th><th colspan="4" class="grp-p sep">Azure DevOps pipeline run</th><th colspan="3" class="sep">Tests (pipeline → RETINA)</th><th></th></tr>
+	  <tr><th class="l">Item ID</th><th class="l">Name</th><th class="l sep">Run</th><th class="l">Queued</th><th class="l">Formality</th><th class="l">Category</th>
+		  <th class="sep">Expected</th><th>RETINA</th><th>Δ</th><th class="l">Verdict</th></tr>
+	</thead><tbody>${rows}</tbody></table></div>`;
+}
+
+async function loadPipelines() {
+  showError("");
+  const list = await api(`api/pipelines?filter=${encodeURIComponent($("#filter").value)}`).catch(e => { showError(e.message); return []; });
+  $("#pipeline").innerHTML = list.map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join("");
+}
+
+async function analyze(runId, refresh = false) {
+  if (state.loading.has(runId)) return;
+  state.loading.add(runId); render();
+  try {
+	state.reports[runId] = await api(`api/runs/${runId}/sync${refresh ? "?refresh=1" : ""}`);
+  } catch (e) {
+	state.reports[runId] = { error: e.message, categories: [], summary: { status: "ISSUES", verdicts: {}, categories: 0 } };
+  } finally { state.loading.delete(runId); render(); }
+}
+
+function visibleRuns() {
+  return state.runs.filter(run => {
+    const rep = state.reports[run.id];
+    if (rep && !rep.error && !rep.importStagePresent) return false;
+	const f = formalOf(run), s = summaryOf(run);
+	if (state.filter === "formal") return f === "formal" || f === "mixed";
+	if (state.filter === "regular") return f === "regular" || f === "mixed";
+	if (state.filter === "issues") return s && s.status === "ISSUES";
+	return true;
+  });
+}
+
+function runTotals(rep) {
+  const cats = rep.categories || [];
+  const sum = f => cats.reduce((a, c) => a + (f(c) || 0), 0);
+  return {
+	codebase: cats.some(c => c.codebase) ? sum(c => c.codebase && c.codebase.total) : null,
+	files: sum(c => c.pipeline.resultFiles),
+	pipeline: sum(c => c.pipeline.unique),
+	retina: sum(c => c.retina.total),
+	ado: rep.adoTests && !rep.adoTests.error ? rep.adoTests.total : null,
+  };
+}
+
+function selectedReport() {
+  const open = state.runs.find(r => state.reports[r.id] && state.reports[r.id]._open && state.reports[r.id].importStagePresent);
+  const run = open || state.runs.find(r => state.reports[r.id] && state.reports[r.id].importStagePresent && !state.reports[r.id].error);
+  return run ? { run, rep: state.reports[run.id] } : null;
+}
+
+function adoFor(rep, category) {
+  const runs = (rep.adoTests && rep.adoTests.byRun) || [];
+  const hits = runs.filter(r => (r.name || "").toLowerCase() === category.toLowerCase());
+  return hits.length ? { total: hits.reduce((a, r) => a + r.total, 0), runs: hits.length } : null;
+}
+
+function renderCards() {
+  const analyzed = state.runs.map(r => ({ run: r, s: summaryOf(r), f: formalOf(r) })).filter(x => x.s);
+  const count = v => analyzed.reduce((a, x) => a + (x.s.verdicts?.[v] || 0), 0);
+  const cards = [
+	["Runs loaded", state.runs.length],
+	["Runs analyzed", analyzed.length],
+	["Formal / Regular", `${analyzed.filter(x => x.f === "formal").length} / ${analyzed.filter(x => x.f === "regular").length}`],
+	["Categories matched", count("MATCH"), "var(--ok)"],
+	["Categories mismatched", count("MISMATCH"), "var(--bad)"],
+	["Not uploaded / failed", count("NOT_UPLOADED") + count("UPLOAD_FAILED") + count("NO_ROOT_ID"), "var(--warn)"],
+	["RETINA read errors", count("RETINA_ERROR"), "var(--bad)"],
+	["Expected → RETINA", `${analyzed.reduce((a, x) => a + (x.s.expectedTotal || 0), 0)} → ${analyzed.reduce((a, x) => a + (x.s.retinaTotal || 0), 0)}`],
+  ];
+  const sel = selectedReport();
+  if (sel) {
+    const t = runTotals(sel.rep);
+    cards.unshift(
+      [`Selected run`, `<a href="${esc(sel.run.url)}" target="_blank">${esc(sel.run.buildNumber)}</a>`],
+      ["Codebase (main)", t.codebase ?? "—", "#e3b341"],
+      ["Azure DevOps Tests tab", t.ado ?? "—"],
+      ["Allure result files", t.files],
+      ["Pipeline (unique tests)", t.pipeline, "#58a6ff"],
+      ["RETINA", t.retina, "#bc8cff"]);
+  } else if (state.overall) {
+    cards.unshift(["Codebase (main, all E2E)", state.overall.codebase ?? "—", "#e3b341"]);
+  }
+  $("#cards").innerHTML = cards.map(([l, v, c]) => `<div class="card"><div class="l">${l}</div><div class="v" style="${c ? `color:${c}` : ""}">${v}</div></div>`).join("");
+}
+
+function renderRun(run) {
+  const rep = state.reports[run.id];
+  const s = summaryOf(run);
+  const f = formalOf(run);
+  const loading = state.loading.has(run.id);
+  const status = loading ? '<span class="spinner"></span>' : s ? `<span class="badge s-${s.status}">${s.status}</span>` : '<span class="badge s-PENDING">NOT ANALYZED</span>';
+  const rt = rep && rep.importStagePresent ? runTotals(rep) : null;
+  const totals = s ? `<div class="totals">${rt && rt.ado != null ? `<span class="small muted" title="Azure DevOps Tests tab">ADO ${rt.ado} ·</span>` : ""}${rt && rt.codebase != null ? `<span class="small" style="color:#e3b341" title="Codebase (main)">${rt.codebase}</span><span class="muted">·</span>` : ""}<span class="p" title="Pipeline unique tests">${s.expectedTotal}</span><span class="muted">→</span><span class="r" title="RETINA">${s.retinaTotal}</span><span class="small muted">(${s.categories} cat.)</span></div>` : '<span class="muted small">—</span>';
+  const open = rep && rep._open;
+  return `<div class="run ${open ? "open" : ""}" data-id="${run.id}">
+	<div class="run-head" data-toggle="${run.id}">
+	  <div><a href="${esc(run.url)}" target="_blank" onclick="event.stopPropagation()">${esc(run.buildNumber)}</a></div>
+	  <div><span class="badge b-${f}">${f.toUpperCase()}</span></div>
+	  <div class="small muted">${fmtDate(run.queueTime)}</div>
+	  <div class="small"><span class="muted">${esc(run.reason)} · ${esc((run.branch || "").replace("refs/heads/", ""))}</span> · ${esc(run.result || run.status)}</div>
+	  ${totals}
+	  <div>${status}</div>
+	  <div><button data-analyze="${run.id}">${rep ? "Refresh" : "Analyze"}</button>${rep ? ` <a href="api/runs/${run.id}/report.xlsx" download><button type="button">Download Excel report</button></a>` : ""}</div>
+	</div>
+	<div class="run-body">${rep ? renderReport(rep) : ""}</div>
+  </div>`;
+}
+
+function renderReport(rep) {
+  if (rep.error) return `<div class="error">${esc(rep.error)}</div>`;
+  if (!rep.importStagePresent) return '<p class="muted">No "Upload … to RETINA API" steps in this run (import stage not executed or not reached).</p>';
+  const rows = rep.categories.map((c, i) => {
+	const p = c.pipeline, r = c.retina;
+	const cb = c.codebase;
+	c._key = `${rep.buildId}:${i}`;
+	const main = `<tr class="cat-row" data-cat="${rep.buildId}:${i}">
+	  <td class="l">${esc(c.category)}</td>
+	  <td><b style="color:#e3b341">${cb ? num(cb.total) : '<span class="muted">—</span>'}</b></td>
+	  <td class="sep">${num(p.resultFiles)}</td><td>${num(p.unique)}</td><td>${bar(p.byStatus)}</td><td><b style="color:var(--pipe)">${num(p.expected)}</b></td>
+	  <td class="sep">${r.url ? `<a class="retina" target="_blank" href="${esc(r.url)}">${r.rootTestRunItemId}</a>` : '<span class="muted">—</span>'}</td>
+	  <td>${bar(r.byStatus)}</td><td><b style="color:var(--retina)">${num(r.total)}</b></td>
+	  <td class="sep">${delta(c.delta)}</td>
+	  <td class="l"><span class="badge v-${c.verdict}">${c.verdict.replace(/_/g, " ")}</span>${c.verdict === "MATCH" && issueCount(c) ? ` <span class="badge v-MISMATCH" title="Counts match but some tests differ (result, duplicate IDs or not run)">${issueCount(c)} ISSUE${issueCount(c) > 1 ? "S" : ""}</span>` : ""}</td>
+	</tr>`;
+	const detail = c._open ? `<tr class="detail"><td colspan="11">${renderDetail(c)}</td></tr>` : "";
+	return main + detail;
+  }).join("");
+  const ado = rep.adoTests, t = runTotals(rep);
+  let adoInfo = "";
+  if (ado && ado.error) adoInfo = `<div class="notes">Azure DevOps Tests tab not readable: ${esc(ado.error)}</div>`;
+  else if (ado) {
+    const diffs = rep.categories.map(c => ({ c, a: adoFor(rep, c.category) }))
+      .filter(x => !x.a || x.a.total !== x.c.pipeline.unique)
+      .map(x => `<tr><td class="l">${esc(x.c.category)}</td><td>${x.a ? x.a.total : "—"}${x.a && x.a.runs > 1 ? ` <span class="muted">(${x.a.runs} runs)</span>` : ""}</td><td>${num(x.c.pipeline.resultFiles)}</td><td>${num(x.c.pipeline.unique)}</td><td>${x.a ? delta(x.a.total - (x.c.pipeline.unique || 0)) : "—"}</td><td class="l small muted">${!x.a ? "no ADO test run with this name" : x.a.runs > 1 ? "category published more than once (re-run)" : x.a.total === x.c.pipeline.resultFiles ? "retries: ADO counts every attempt, Allure keeps the latest" : ""}</td></tr>`);
+    const known = new Set(rep.categories.map(c => c.category.toLowerCase()));
+    const other = (ado.byRun || []).filter(r => !known.has((r.name || "").toLowerCase()));
+    other.forEach(r => diffs.push(`<tr><td class="l">${esc(r.name || "(unnamed)")}</td><td>${r.total}</td><td>—</td><td>—</td><td>${delta(r.total)}</td><td class="l small muted">ADO test run without a RETINA upload category</td></tr>`));
+    adoInfo = `<div class="small" style="margin:4px 0">Azure DevOps <i>Tests</i> tab: <b>${ado.total}</b> in ${ado.runs} test run(s) · Allure result files: <b>${t.files}</b> · unique tests: <b style="color:var(--pipe)">${t.pipeline}</b> · RETINA: <b style="color:var(--retina)">${t.retina}</b>` +
+      (diffs.length ? ` · <a href="#" data-adodiff="${rep.buildId}">${rep._adoOpen ? "hide" : "show"} the ${ado.total - t.pipeline} difference by category</a>` : "") + `</div>` +
+      (rep._adoOpen && diffs.length ? `<table style="margin:4px 0 10px;max-width:900px"><thead><tr><th class="l">ADO test run / category</th><th>ADO</th><th>Allure files</th><th>Unique</th><th>Δ</th><th class="l">Reason</th></tr></thead><tbody>${diffs.join("")}</tbody></table>` : "");
+  }
+  const parents = (rep.retinaParents || []).map(p => `<a class="retina" target="_blank" href="${esc(p.url)}">${p.id}</a> ${esc(p.name || "")}`).join(" · ");
+  const retinaMain = parents ? `<div style="margin:4px 0"><b style="color:var(--retina)">RETINA overall run:</b> ${parents}</div>` : "";
+  return `${retinaMain}${adoInfo}${rep.codebaseError ? `<div class="error">${esc(rep.codebaseError)}</div>` : ""}<table>
+	<thead>
+	  <tr><th class="l"></th><th style="color:#e3b341">Codebase</th><th colspan="4" class="grp-p sep">Pipeline (Allure artifact)</th><th colspan="3" class="grp-r sep">RETINA</th><th class="sep"></th><th></th></tr>
+	  <tr><th class="l">Category</th><th>Test cases</th><th class="sep">Result files</th>
+		  <th class="sep">Root test run</th><th>Status</th><th>Test runs</th><th class="sep">Δ</th><th class="l">Verdict</th></tr>
+	</thead><tbody>${rows}</tbody></table>`;
+}
+
+function statusList(by) { return STATUSES.filter(s => by && by[s]).map(s => `${s}: <b>${by[s]}</b>`).join(" · ") || '<span class="muted">—</span>'; }
+
+function renderDetail(c) {
+  const p = c.pipeline, r = c.retina;
+  const removed = Object.entries(p.cleanupRemoved || {}).map(([k, v]) => `${k}: ${v}`).join(", ");
+  const cb = c.codebase;
+  const cbPanel = cb ? `<div style="margin-bottom:8px"><div style="color:#e3b341;font-weight:600">Codebase <span class="muted small">(${esc(cb.source)}, latest)</span></div>
+    <div class="small">Active test cases: <b>${cb.total}</b> · @Ignore: <b>${cb.ignored}</b> · not run in pipeline: <b>${cb.notInPipeline}</b> · in pipeline but not in codebase: <b>${cb.notInCodebase}</b></div>
+    ${cb.invalidTcid.length ? ` · <b>${cb.invalidTcid.length}</b> with invalid TcId (tagged below)` : ""}</div>` : "";
+  return `${c.notes.map(n => `<div class="notes">⚠ ${esc(n)}</div>`).join("")}${cbPanel}
+  <div class="detail-grid">
+	<div>
+	  <div style="color:var(--pipe);font-weight:600">Pipeline</div>
+	  <div class="small">Artifact statuses: ${statusList(p.byStatus)}</div>
+	  <div class="small">Expected statuses: ${statusList(p.expectedByStatus)}</div>
+	  ${c.formal ? `<div class="small">Formal cleanup kept: <b>${num(p.cleanupKept)}</b>${removed ? ` · removed ${esc(removed)}` : ""}</div>` : ""}
+	  <div class="small">Upload step: ${esc(c.uploadResult || "not run")}</div>
+	  <div class="small" style="margin-top:6px">Missing in RETINA: <b>${c.missingInRetina.length}</b></div>
+	</div>
+	<div>
+	  <div style="color:var(--retina);font-weight:600">RETINA</div>
+	  <div class="small">Root: ${esc(r.name || "—")}</div>
+	  <div class="small">Statuses: ${statusList(r.byStatus)}</div>
+	  <div class="small">Raw result values: ${esc((r.rawResults || []).join(", ") || "—")}</div>
+	  <div class="small" style="margin-top:6px">Extra in RETINA: <b>${c.extraInRetina.length}</b></div>
+	</div>
+  </div>
+  ${renderTestTable(c)}`;
+}
+
+function idLine(label, value, ref, extra = "") {
+  const v = value ? String(value) : "";
+  const isGuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+  const differs = ref && v && v.toUpperCase() !== String(ref).toUpperCase();
+  const color = !v ? "var(--muted)" : !isGuid ? "var(--bad)" : differs ? "var(--warn)" : "inherit";
+  return `<div><span class="muted">${label}:</span> <code style="color:${color}">${esc(v || "—")}</code>${extra}</div>`;
+}
+
+function issueCount(c) {
+  return (c.tests || []).filter(t => t.state !== "MATCH").length;
+}
+function sourceCells(t) {
+  const cb = t.codebase;
+  const ref = (cb && cb.runTcid) || t.runTcid;
+  const cbCell = cb
+	? `${idLine("TcId", cb.runTcid, null)}${idLine("@InternalTcId", cb.internalTag, null)}${cb.internalTag !== cb.internalTcid ? idLine("→ resolved", cb.internalTcid, ref) : ""}${cb.owner ? `<div><span class="muted">owner:</span> <b>${esc(cb.owner)}</b></div>` : ""}<div class="muted" style="font-size:11px">${esc(cb.file)}</div>`
+	: t.inCodebase === false ? '<span class="badge v-MISMATCH">NOT ON MAIN</span>' : '<span class="muted">—</span>';
+  const pipeCell = t.allureStatus
+	? `<div><span class="muted">Pipeline result:</span> <b>${esc(t.allureStatus)}</b>${t.attempts > 1 ? ` <span class="muted">(${t.attempts} attempts)</span>` : ""}</div>${idLine("TcId", t.runTcid, ref)}${idLine("InternalTcId", t.tcid, ref)}`
+	: `<span class="muted">not executed</span>${t.notRunReason ? `<div style="color:var(--warn)">${esc(t.notRunReason)}</div>` : ""}`;
+  const tc = (t.retinaTestCase || []).map(x => `<a target="_blank" href="${esc(state.config.retinaWeb)}/issue/${x.id}">${x.id}</a>`).join(", ");
+  const retCell = t.retinaId
+	? `<div><span class="muted">RETINA result:</span> <b>${esc(t.retinaStatus || "-")}</b></div><div><span class="muted">RETINA test run:</span> <a target="_blank" href="${esc(state.config.retinaWeb)}/issue/${t.retinaId}">${t.retinaId}</a></div>${tc ? `<div><span class="muted">RETINA test case:</span> ${tc}</div>` : ""}${t.retinaName && t.retinaName !== t.name ? `<div class="muted" style="font-size:11px">${esc(t.retinaName)}</div>` : ""}`
+	: t.allureStatus ? '<span style="color:var(--bad)">no test run created</span>' : '<span class="muted">—</span>';
+  return `<td class="l small">${cbCell}</td><td class="l small">${pipeCell}</td><td class="l small">${retCell}</td>`;
+}
+
+function findingsCell(t) {
+  const f = t.findings || [];
+  if (!f.length) return '<td class="l small muted">—</td>';
+  return `<td class="l small" style="min-width:320px">${f.map(x => `<div style="margin-bottom:6px">
+	<span class="badge v-MISMATCH" style="font-size:10px">${esc(x.code.replace(/_/g, " "))}</span>
+	<div style="color:var(--bad)">${esc(x.problem)}</div><div style="color:var(--ok)">→ ${esc(x.fix)}</div></div>`).join("")}</td>`;
+}
+
+function renderTestTable(c) {
+  const tests = c.tests || [];
+  if (!tests.length) return "";
+  const order = { MISSING: 0, STATUS_DIFF: 1, EXTRA: 2, NOT_IN_PIPELINE: 3, MATCH: 4 };
+  const rank = t => order[t.state] - ((t.findings || []).length && t.state === "MATCH" ? 0.5 : 0);
+  const counts = tests.reduce((a, t) => (a[t.state] = (a[t.state] || 0) + 1, a), {});
+  const codes = tests.flatMap(t => (t.findings || []).map(f => f.code)).reduce((a, k) => (a[k] = (a[k] || 0) + 1, a), {});
+  const onlyIssues = !c._showAll;
+  const visible = [...tests].filter(t => !onlyIssues || t.state !== "MATCH" || (t.findings || []).length)
+	.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+  const rows = visible.map(t => `<tr>
+	  <td class="l"><span class="badge v-${t.state === "MATCH" ? "MATCH" : "MISMATCH"}">${t.state.replace(/_/g, " ")}</span>${t.invalidTcid ? ' <span class="badge v-MISMATCH">INVALID TCID</span>' : ""}</td>
+	  <td class="l">${esc(t.name)}</td>
+	  ${sourceCells(t)}
+	  ${findingsCell(t)}
+	</tr>`).join("");
+  const codeSummary = Object.entries(codes).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<span class="badge v-MISMATCH" style="font-size:10px">${esc(k.replace(/_/g, " "))} ×${n}</span>`).join(" ");
+  return `<div class="small" style="margin:10px 0 4px">Per-test comparison: <b>${counts.MATCH || 0}</b> match · <b>${counts.MISSING || 0}</b> missing in RETINA · <b>${counts.STATUS_DIFF || 0}</b> result differs · <b>${counts.EXTRA || 0}</b> extra in RETINA · <b>${counts.NOT_IN_PIPELINE || 0}</b> in codebase but not run
+	<span class="muted">(Allure <i>broken</i> = RETINA <i>Failed</i>)</span></div>
+  ${codeSummary ? `<div style="margin:4px 0">Root causes: ${codeSummary}</div>` : ""}
+  <div class="small muted" style="margin:0 0 6px">Each row shows the test's identity as seen by each source. <code style="color:var(--bad)">red</code> = not a GUID · <code style="color:var(--warn)">amber</code> = differs from the codebase TcId. Matching tests ${onlyIssues ? "are hidden" : "are shown"} — <a href="#" data-showall="${c._key}">${onlyIssues ? "show all" : "show issues only"}</a>.</div>
+  <div style="max-height:520px;overflow:auto"><table><thead><tr><th class="l">State</th><th class="l">Test</th><th class="l" style="color:#e3b341">Codebase (main)</th><th class="l" style="color:var(--pipe)">Pipeline (Allure)</th><th class="l" style="color:var(--retina)">RETINA</th><th class="l">Root cause / fix</th></tr></thead><tbody>${rows || '<tr><td colspan="6" class="muted">No issues.</td></tr>'}</tbody></table></div>`;
+}
+
+function render() {
+  renderCards();
+  if (state.filter === "mapping") { $("#runs").innerHTML = renderMapping(); return; }
+  const runs = visibleRuns();
+  $("#runs").innerHTML = runs.length ? runs.map(renderRun).join("") : '<p class="muted">No runs for this filter.</p>';
+}
+
+document.addEventListener("click", e => {
+  const a = e.target.closest("[data-analyze]");
+  if (a) { e.stopPropagation(); const id = +a.dataset.analyze; analyze(id, !!state.reports[id]).then(() => { if (state.reports[id]) { state.reports[id]._open = true; render(); } }); return; }
+  const ad = e.target.closest("[data-adodiff]");
+  if (ad) { e.preventDefault(); e.stopPropagation(); const r = state.reports[ad.dataset.adodiff]; r._adoOpen = !r._adoOpen; render(); return; }
+  const sa = e.target.closest("[data-showall]");
+  if (sa) { e.preventDefault(); e.stopPropagation(); const [b, i] = sa.dataset.showall.split(":"); const c = state.reports[b].categories[+i]; c._showAll = !c._showAll; render(); return; }
+  const cat = e.target.closest("[data-cat]");
+  if (cat && !e.target.closest("a")) { const [b, i] = cat.dataset.cat.split(":"); const c = state.reports[b].categories[+i]; c._open = !c._open; render(); return; }
+  const t = e.target.closest("[data-toggle]");
+  if (t && !e.target.closest("a")) {
+	const id = +t.dataset.toggle;
+	if (!state.reports[id]) analyze(id).then(() => { if (state.reports[id]) { state.reports[id]._open = true; render(); } });
+	else { state.reports[id]._open = !state.reports[id]._open; render(); }
+  }
+});
+$("#tabs").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("active", x === b));
+  state.filter = b.dataset.f; render();
+});
+$("#searchBtn").onclick = loadPipelines;
+$("#filter").addEventListener("keydown", e => { if (e.key === "Enter") loadPipelines(); });
+$("#scanBtn").onclick = scan;
+$("#verdictFilter").onchange = render;
+$("#credBtn").onclick = () => { const c = $("#creds"); c.style.display = c.style.display === "none" ? "block" : "none"; };
+$("#saveCreds").onclick = saveCreds;
+$("#testCreds").onclick = testCreds;
+$("#clearCreds").onclick = clearCreds;
+init();
+</script>
+</body>
+</html>

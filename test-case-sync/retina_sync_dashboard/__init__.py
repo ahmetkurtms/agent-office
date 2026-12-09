@@ -1,0 +1,1 @@
+"""Allure <-> RETINA sync dashboard."""

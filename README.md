@@ -1,16 +1,18 @@
 # UltraCU
 
 The team's tools in one place. Each tool has its own tab; the Home tab shows how each one is doing and holds the
-connections (Navify, Azure DevOps, Retina, the codebase) that the tools use, entered once.
+connections (Navify, Azure DevOps, Retina, the codebase) that the tools use, entered once. A tool's tab opens only
+once its connections work.
 
 | Tab | What it is | Folder |
 |---|---|---|
 | Home | Tool summaries and the connections screen | `home/` |
 | VM Dashboard | Health of the VMs and Kubernetes clusters | `vm-dashboard/` ([its README](vm-dashboard/README.md)) |
+| Test Case Sync | Allure results of the pipelines vs. the test runs in Retina, and the codebase | `test-case-sync/` ([its README](test-case-sync/README.md)) |
 | Agent Office | 3D office of the Dev and Test team agents | `office/` |
 
-One server runs everything: the VM Dashboard backend (Python) serves the Home page at `/`, the dashboard at `/vm/`
-and the Agent Office at `/office/`.
+One server runs everything: the VM Dashboard backend (Python) serves the Home page at `/`, the dashboard at `/vm/`,
+Test Case Sync at `/sync/` (it runs inside the same process) and the Agent Office at `/office/`.
 
 ## Run
 
@@ -22,10 +24,20 @@ Options are passed on to the server, for example `start.bat --port 8080`.
 
 ## Connections
 
-The Home tab asks for each tool's address, user name and token in one place. They are saved on this computer only,
-in `vm-dashboard/data/` (git ignores it): the Navify token in `navify-token` (used by the VM Dashboard), the others
-in `credentials.json` (for the Azure DevOps, Retina and codebase tools to come). A saved token is never sent back to
-the browser.
+The Home tab asks for every connection in one place; the tools never ask for them themselves. They are saved on this
+computer only, in `vm-dashboard/data/` (git ignores it), in plain text readable by your Windows account:
+
+| Connection | What is asked | Used by | Saved in |
+|---|---|---|---|
+| Navify | Control Plane API token | VM Dashboard (needed to open it) | `navify-token` |
+| Azure DevOps | Organization URL, project, personal access token (Build, Code, Test Management: Read) | Test Case Sync (needed) | `credentials.json` |
+| Retina | API address, user name + password (or `CB_AUTH_TOKEN`), optional `CF_Authorization` cookie | Test Case Sync (needed) | `credentials.json` |
+| Codebase | Repository, branch, test folder (read through Azure DevOps) | Test Case Sync | `credentials.json` |
+
+Addresses default to the team's own (`dev.azure.com/diaitads`, `Nexus-Automation`, `retina.roche.com`,
+`nxa-test-automation@main/test/E2E`). Saving a token or password tries it once with the service: a refused one keeps
+the tool's tab locked and says why; a service that cannot be reached (VPN off) does not. A saved secret is never sent
+back to the browser. With demo data (`start-demo.bat`) the VM Dashboard opens without Navify.
 
 ## Agent Office
 

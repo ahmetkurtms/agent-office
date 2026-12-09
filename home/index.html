@@ -25,7 +25,7 @@
   <div class="page">
     <section class="intro">
       <h1>Team tools</h1>
-      <p>Every tool has its own tab. Connect your accounts once below: each tool uses them from there.</p>
+      <p>Every tool has its own tab. Connect your accounts once below: each tool uses them from there, and opens once its connections work.</p>
     </section>
 
     <section aria-labelledby="tools-title">
@@ -39,8 +39,8 @@
         </a>
         <a class="tool" href="#sync">
           <div class="tool-head"><span class="tool-icon sync" aria-hidden="true"></span><h3>Test Case Sync</h3></div>
-          <p>Test cases that do not match between the codebase, Azure DevOps and Retina.</p>
-          <p class="tool-live"><span class="muted">Not connected yet</span></p>
+          <p>Test cases that do not match between the codebase, the pipelines' Allure results and Retina.</p>
+          <p class="tool-live" id="sync-live">Loading…</p>
           <span class="tool-open">Open Test Case Sync →</span>
         </a>
         <a class="tool" href="#office">
@@ -57,7 +57,7 @@
         <h2 id="conn-title">Connections</h2>
         <span class="muted" id="conn-summary"></span>
       </div>
-      <p class="muted note">Saved on this computer only (in <code>vm-dashboard/data/</code>). A saved token or password is never shown again: leave its field empty to keep it.</p>
+      <p class="muted note">Saved on this computer only (in <code>vm-dashboard/data/</code>), and used from there by every tool. A saved token or password is never shown again: leave its field empty to keep it.</p>
       <div id="connections" class="connections"></div>
       <div id="offline" class="error-box" hidden>The app's server is not running, so connections cannot be saved. Start it with <code>start.bat</code> (Mac: <code>./start.command</code>) and open <code>http://127.0.0.1:8000</code>.</div>
     </section>
@@ -65,12 +65,16 @@
 </main>
 <!-- tool tabs: each tool in its own frame, loaded when its tab is first opened and kept while you switch -->
 <div id="panel-vm" class="panel frame-panel" data-panel="vm" data-src="/vm/" data-title="VM Dashboard" hidden></div>
-<!-- Test Case Sync: a placeholder until the tool is added (then: class="panel frame-panel" with data-src, like the others) -->
-<main id="panel-sync" class="panel" data-panel="sync" data-title="Test Case Sync" hidden>
+<div id="panel-sync" class="panel frame-panel" data-panel="sync" data-src="/sync/" data-title="Test Case Sync" hidden></div>
+<!-- shown instead of a tool whose connections are missing (VM Dashboard: Navify; Test Case Sync: Azure DevOps, Retina) -->
+<main id="panel-locked" class="panel" hidden>
   <div class="page">
-    <section class="intro">
-      <h1>Test Case Sync</h1>
-      <p>Shows test cases that do not match between the codebase, Azure DevOps and Retina. Not connected yet: when the tool is added, it opens here.</p>
+    <section class="lock-screen" aria-live="polite">
+      <span class="lock-icon" aria-hidden="true"></span>
+      <h1 id="locked-title"></h1>
+      <p id="locked-text"></p>
+      <ul id="locked-needs" class="locked-needs"></ul>
+      <div><a class="btn primary" id="locked-go" href="#home">Connect on the Home page</a></div>
     </section>
   </div>
 </main>

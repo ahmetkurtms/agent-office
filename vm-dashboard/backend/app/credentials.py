@@ -1,10 +1,12 @@
-"""Credentials for the team's tools (Azure DevOps, Retina, the codebase), entered once on the Home page.
+"""Connections for the team's tools (Azure DevOps, Retina, the codebase), entered once on the Home page.
 
-They stay on this computer, in data/credentials.json next to the history database (git ignores data/). The secret
-part is never sent back to the browser: the API only says whether one is saved. The Navify token is not here: it has
+They stay on this computer, in data/credentials.json next to the history database (git ignores data/). The secrets
+are never sent back to the browser: the API only says whether each one is saved. The Navify token is not here: it has
 its own file and endpoints (see navify.py), which the Home page uses as well.
 
-No tool reads these yet; the Retina, Azure DevOps and codebase integrations come later and will read them from here.
+Test Case Sync (sync_tool.py) reads them from here, so it never asks for them itself. Each service lists its fields
+in SPEC: an address or name with a default (the team's own Azure DevOps and Retina), and the secrets. When a secret is
+saved the backend tries it once with the service and keeps the outcome (`check`): a refused one keeps the tool locked.
 """
 
 from __future__ import annotations
@@ -25,24 +27,46 @@ log = logging.getLogger(__name__)
 FILE_NAME = "credentials.json"
 Service = Literal["azure_devops", "retina", "codebase"]
 SERVICES: tuple[str, ...] = ("azure_devops", "retina", "codebase")
+NAMES = {"azure_devops": "Azure DevOps", "retina": "Retina", "codebase": "Codebase"}
+
+# field -> (kind, default). kind: url (http/https address), text, or secret (write-only).
+SPEC: dict[str, dict[str, tuple[str, Optional[str]]]] = {
+    "azure_devops": {
+        "url": ("url", "https://dev.azure.com/diaitads"),  # the organization
+        "project": ("text", "Nexus-Automation"),
+        "secret": ("secret", None),  # personal access token: Build, Code and Test Management (Read)
+    },
+    "retina": {
+        "url": ("url", "https://retina.roche.com/cb/api/v3"),  # the Codebeamer REST API
+        "user": ("text", None),
+        "secret": ("secret", None),  # the user's password
+        "token": ("secret", None),  # or CB_AUTH_TOKEN: base64 of user:password, instead of the two above
+        "cf_token": ("secret", None),  # CF_Authorization cookie, when Retina is behind Cloudflare Access
+    },
+    "codebase": {  # read from Azure DevOps with its token: nothing secret of its own
+        "repo": ("text", "nxa-test-automation"),
+        "branch": ("text", "main"),
+        "path": ("text", "/test/E2E"),
+    },
+}
+
+CheckState = Literal["ok", "rejected", "unreachable"]
 
 
 class CredentialIn(BaseModel):
-    """What the Home page sends for one service. secret: None keeps the saved one, "" removes it."""
+    """What the Home page sends for one service. For every field: None keeps what is saved, "" removes it (a field
+    with a default goes back to the default). Only the service's own fields (SPEC) may be given."""
 
     model_config = {"extra": "forbid"}
     url: Optional[str] = Field(None, max_length=500)
     user: Optional[str] = Field(None, max_length=200)
+    project: Optional[str] = Field(None, max_length=200)
+    repo: Optional[str] = Field(None, max_length=200)
+    branch: Optional[str] = Field(None, max_length=200)
+    path: Optional[str] = Field(None, max_length=500)
     secret: Optional[str] = Field(None, max_length=20_000)
-
-
-class CredentialView(BaseModel):
-    """What the browser may see: never the secret itself."""
-
-    url: Optional[str] = None
-    user: Optional[str] = None
-    secret_set: bool = False
-    saved_at: Optional[str] = None
+    token: Optional[str] = Field(None, max_length=20_000)
+    cf_token: Optional[str] = Field(None, max_length=20_000)
 
 
 def check_url(url: Optional[str]) -> Optional[str]:
@@ -53,7 +77,11 @@ def check_url(url: Optional[str]) -> Optional[str]:
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise ValueError("The address must start with https:// (or http://).")
-    return url
+    return url.rstrip("/")
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 class Credentials:
@@ -62,6 +90,7 @@ class Credentials:
         self._path = path
         self._lock = threading.Lock()
         self._data: dict[str, dict] = self._load()
+        self.on_change = lambda service: None  # set by the app: a tool that uses them picks up the change
 
     def _load(self) -> dict[str, dict]:
         if not self._path or not self._path.is_file():
@@ -71,7 +100,11 @@ class Credentials:
         except (OSError, ValueError) as e:
             log.warning("cannot read %s: %s", self._path, e)
             return {}
-        return {k: v for k, v in raw.items() if k in SERVICES and isinstance(v, dict)} if isinstance(raw, dict) else {}
+        if not isinstance(raw, dict):
+            return {}
+        # only the fields each service has now (an older file may hold others)
+        return {s: {k: v for k, v in raw[s].items() if k in SPEC[s] or k in ("saved_at", "check")}
+                for s in SERVICES if isinstance(raw.get(s), dict)}
 
     def _save(self) -> None:
         if not self._path:
@@ -85,34 +118,106 @@ class Credentials:
             pass
         os.replace(tmp, self._path)
 
-    def views(self) -> dict[str, CredentialView]:
+    # ---- what the browser may see
+
+    def views(self) -> dict[str, dict]:
         with self._lock:
-            return {s: self._view(self._data.get(s, {})) for s in SERVICES}
+            return {s: self._view(s, self._data.get(s, {})) for s in SERVICES}
 
     @staticmethod
-    def _view(entry: dict) -> CredentialView:
-        return CredentialView(url=entry.get("url"), user=entry.get("user"), secret_set=bool(entry.get("secret")),
-                              saved_at=entry.get("saved_at"))
+    def _view(service: str, entry: dict) -> dict:
+        """Saved addresses and names, defaults, and for each secret only whether it is saved."""
+        view: dict = {"defaults": {}, "saved_at": entry.get("saved_at"), "check": entry.get("check")}
+        for name, (kind, default) in SPEC[service].items():
+            if kind == "secret":
+                view[f"{name}_set"] = bool(entry.get(name))
+            else:
+                view[name] = entry.get(name)
+                view["defaults"][name] = default
+        view["complete"] = _complete(service, entry)
+        view["ready"] = view["complete"] and (entry.get("check") or {}).get("state") != "rejected"
+        return view
 
-    def set(self, service: str, body: CredentialIn) -> CredentialView:
-        url = check_url(body.url)
+    # ---- changes from the Home page
+
+    def set(self, service: str, body: CredentialIn) -> dict:
+        given = body.model_dump(exclude_none=True)
+        unknown = sorted(set(given) - set(SPEC[service]))
+        if unknown:
+            raise ValueError(f"{NAMES[service]} has no field {', '.join(unknown)}.")
         with self._lock:
             entry = dict(self._data.get(service, {}))
-            entry["url"] = url
-            entry["user"] = (body.user or "").strip() or None
-            if body.secret is not None:
-                entry["secret"] = body.secret.strip() or None
-            entry["saved_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            before = {k: entry.get(k) for k in SPEC[service]}
+            for name, value in given.items():
+                kind = SPEC[service][name][0]
+                if kind == "url":
+                    value = check_url(value)
+                elif (service, name) == ("retina", "secret"):
+                    value = value if value.strip() else None  # a password: its spaces may be part of it
+                else:
+                    value = value.strip() or None
+                if value and (service, name) == ("codebase", "path") and not value.startswith("/"):
+                    value = "/" + value
+                entry[name] = value
+            entry = {k: v for k, v in entry.items() if v is not None}
+            if {k: entry.get(k) for k in SPEC[service]} != before:
+                entry.pop("check", None)  # changed: what the service said about the old values no longer holds
+            entry["saved_at"] = _now()
             self._data[service] = entry
             self._save()
-            return self._view(entry)
+            view = self._view(service, entry)
+        self.on_change(service)
+        return view
 
     def forget(self, service: str) -> None:
         with self._lock:
-            if self._data.pop(service, None) is not None:
-                self._save()
+            if self._data.pop(service, None) is None:
+                return
+            self._save()
+        self.on_change(service)
+
+    def record_check(self, service: str, tried: dict, state: CheckState, message: str) -> None:
+        """Keeps what the service said to `tried` (resolved values), unless they were changed in the meantime."""
+        with self._lock:
+            entry = self._data.get(service)
+            if entry is None or self._resolved(service, entry) != tried:
+                return
+            entry["check"] = {"state": state, "message": message, "checked_at": _now()}
+            self._save()
+
+    # ---- for the backend's own use (Test Case Sync): never return these to the browser
+
+    def resolved(self, service: str) -> dict:
+        """Every field of the service: the saved value, else its default (secrets: None when not saved)."""
+        with self._lock:
+            return self._resolved(service, self._data.get(service, {}))
+
+    @staticmethod
+    def _resolved(service: str, entry: dict) -> dict:
+        return {name: entry.get(name) or default for name, (_, default) in SPEC[service].items()}
+
+    def complete(self, service: str) -> bool:
+        """Saved well enough to try: the secrets the service needs are there."""
+        with self._lock:
+            return _complete(service, self._data.get(service, {}))
+
+    def ready(self, service: str) -> bool:
+        """Complete, and the service did not refuse it the last time it was tried."""
+        with self._lock:
+            return self._view(service, self._data.get(service, {}))["ready"]
+
+    def check(self, service: str) -> Optional[dict]:
+        with self._lock:
+            return (self._data.get(service) or {}).get("check")
 
     def secret(self, service: str) -> Optional[str]:
-        """For the backend's own use (the integrations to come). Never return this to the browser."""
         with self._lock:
             return self._data.get(service, {}).get("secret")
+
+
+def _complete(service: str, entry: dict) -> bool:
+    if service == "azure_devops":
+        return bool(entry.get("secret"))
+    if service == "retina":
+        return bool(entry.get("user") and entry.get("secret")) or bool(entry.get("token"))
+    return True  # codebase: its defaults will do

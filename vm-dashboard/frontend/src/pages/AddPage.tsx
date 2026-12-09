@@ -1,4 +1,4 @@
-import { ArrowRight, Check, KeyRound, Loader2, LogIn, RefreshCw, RotateCcw, Search, Server, TriangleAlert } from "lucide-react";
+import { ArrowRight, Check, KeyRound, Loader2, RefreshCw, RotateCcw, Search, Server, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, ApiError } from "../api";
 import { KubeconfigAdd } from "../components/KubeconfigAdd";
@@ -15,6 +15,7 @@ interface Props {
   onAdded: () => void; // a kubeconfig was added: reload the overview
 }
 
+const HOME_CONNECTIONS = "/#home"; // the UltraCU Home page, where every tool's connections are entered (target _top: out of the tab's frame)
 const vmHref = (v: AddKubeconfigResult["vms"][number]) => `#/vm/${encodeURIComponent(v.cluster_id)}/${encodeURIComponent(v.node ?? "_")}`;
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const refused = (e: unknown) => e instanceof ApiError && (e.status === 401 || e.status === 403);
@@ -29,16 +30,13 @@ const JOB_TEXT: Record<NavifyJob["state"], string> = {
 
 /**
  * Where VMs are added (the Add VM button, and the first page when there are none yet):
- * 1. connect to Navify with an API token (signing in with a Navify account comes later),
+ * 1. the Navify connection, made once on the UltraCU Home page (Connections): it is not asked for here,
  * 2. pick VMs from its list; their kubeconfigs are fetched in the background.
  * A kubeconfig at hand can be uploaded or pasted instead.
  */
 export function AddPage({ first, onDone, jobs, onJobs, onAdded }: Props) {
   const [status, setStatus] = useState<NavifyStatus | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
-  const [token, setToken] = useState("");
-  const [connecting, setConnecting] = useState(false);
-  const [connectError, setConnectError] = useState<string | null>(null);
   const [data, setData] = useState<NavifyEdges | null>(null);
   const [loading, setLoading] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
@@ -60,11 +58,8 @@ export function AddPage({ first, onDone, jobs, onJobs, onAdded }: Props) {
     }
   }
 
-  /**
-   * Lists the edges with the token in use. A token just pasted that Navify refuses is dropped (likely a typo); a
-   * saved one that is refused now has expired: it stays, shown as Expired with a field for a new one.
-   */
-  async function load(justPasted = false): Promise<boolean> {
+  /** Lists the edges with the saved token. A refused one has expired: shown as Expired, to be replaced on Home. */
+  async function load(): Promise<boolean> {
     setLoading(true);
     setListError(null);
     try {
@@ -76,10 +71,6 @@ export function AddPage({ first, onDone, jobs, onJobs, onAdded }: Props) {
     } catch (e) {
       if (refused(e)) {
         setData(null);
-        if (justPasted) {
-          await api.navifyToken(null).catch(() => undefined);
-          setConnectError(`Navify did not accept the token: ${message(e)}`);
-        }
         await refreshStatus();
       } else {
         setListError(message(e));
@@ -106,34 +97,6 @@ export function AddPage({ first, onDone, jobs, onJobs, onAdded }: Props) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  async function connect() {
-    if (!token.trim()) return;
-    setConnecting(true);
-    setConnectError(null);
-    try {
-      await api.navifyToken(token);
-      setToken("");
-      await refreshStatus();
-      await load(true);
-    } catch (e) {
-      setConnectError(message(e));
-    } finally {
-      setConnecting(false);
-    }
-  }
-
-  async function disconnect() {
-    setConnectError(null);
-    try {
-      await api.navifyToken(null);
-      await refreshStatus();
-      setData(null);
-      setSelected(new Set());
-    } catch (e) {
-      setConnectError(message(e));
-    }
-  }
 
   async function start(edges: { id: string; name: string }[]) {
     setListError(null);
@@ -229,53 +192,27 @@ export function AddPage({ first, onDone, jobs, onJobs, onAdded }: Props) {
                 {status?.token.expires_at && `expires in ${timeLeft(status.token.expires_at)}`}
               </span>
             )}
-            <button type="button" className="btn link small" onClick={disconnect}>
-              Use another token
-            </button>
+            <a className="btn link small" href={HOME_CONNECTIONS} target="_top">
+              Change it on the Home page
+            </a>
           </div>
         ) : (
-          <form
-            className="step-body connect-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              connect();
-            }}
-          >
+          <div className="step-body connect-form">
             {expired && (
               <div className="error-box small" role="alert">
-                {status?.token.message ?? "Navify no longer accepts the saved token: it has probably expired."} Paste a new token below;
-                until then kubeconfigs cannot be renewed and VMs cannot be added from Navify.
+                {status?.token.message ?? "Navify no longer accepts the saved token: it has probably expired."} Until a new one is
+                connected, kubeconfigs cannot be renewed and VMs cannot be added from Navify.
               </div>
             )}
-            <button type="button" className="btn signin-btn" disabled title="Signing in with your Navify account is coming. For now, use an API token.">
-              <LogIn size={16} aria-hidden /> Sign in with Navify <span className="soon">Soon</span>
-            </button>
-            <div className="or-line">
-              <span>or use an API token</span>
-            </div>
-            <label className="field">
-              <span>{expired ? "New Navify API token" : "Navify API token"}</span>
-              <input
-                type="password"
-                value={token}
-                onChange={(e) => setToken(e.target.value)}
-                placeholder="na-cpapi-…"
-                autoComplete="off"
-                spellCheck={false}
-                disabled={!available || connecting}
-              />
-            </label>
-            <span className="faint small">
-              Create one in the Navify Control Plane Console: Tokens › Create Token. It is saved only on this computer, in the app's data/ folder, so you paste it once.
-            </span>
-            {connectError && <div className="error-box small">{connectError}</div>}
+            <p className="muted small">
+              The Navify token is entered once on the UltraCU Home page, under Connections, and used from there by every tool.
+            </p>
             <div>
-              <button type="submit" className="btn primary" disabled={!available || !token.trim() || connecting}>
-                {connecting ? <Loader2 size={16} className="spin" aria-hidden /> : null}
-                {connecting ? "Connecting…" : "Connect"}
-              </button>
+              <a className="btn primary" href={HOME_CONNECTIONS} target="_top">
+                {expired ? "Connect a new token on the Home page" : "Connect Navify on the Home page"}
+              </a>
             </div>
-          </form>
+          </div>
         )}
       </section>
 
@@ -310,7 +247,7 @@ export function AddPage({ first, onDone, jobs, onJobs, onAdded }: Props) {
 
         <div className="step-body">
           {!connected ? (
-            <p className="muted small">{expired ? "Paste a new token first: Navify's VMs are listed here." : "Connect to Navify first: its VMs are listed here."}</p>
+            <p className="muted small">{expired ? "Connect a new token on the Home page first: Navify's VMs are listed here." : "Connect Navify on the Home page first: its VMs are listed here."}</p>
           ) : !data ? (
             loading ? (
               <p className="muted small">
