@@ -19,16 +19,20 @@
     <a class="tab" href="#sync" data-tab="sync">Test Case Sync</a>
     <a class="tab" href="#office" data-tab="office">Agent Office</a>
   </nav>
+  <a class="tab tab-settings" href="#settings" data-tab="settings" aria-label="Settings: connections and AI models">Settings</a>
 </header>
 
 <main id="panel-home" class="panel" data-panel="home">
   <div class="page">
-    <section class="intro">
+    <!-- first-time setup: one connection at a time, each with where to get it (home.js, "first-time setup") -->
+    <section id="setup" class="setup" aria-label="Setup" hidden></section>
+    <section class="intro" data-main>
       <h1>Team tools</h1>
-      <p>Every tool has its own tab. Connect your accounts once below: each tool uses them from there, and opens once its connections work.</p>
+      <p>Every tool has its own tab. Your accounts are connected once, in <a class="inline-link" href="#settings">Settings</a>: each tool uses them from there, and opens once its connections work.</p>
     </section>
+    <div id="setup-banner" class="setup-banner" data-main hidden></div>
 
-    <section aria-labelledby="tools-title">
+    <section aria-labelledby="tools-title" data-main>
       <h2 id="tools-title">Tools</h2>
       <div class="tools">
         <a class="tool" href="#vm">
@@ -51,11 +55,21 @@
         </a>
       </div>
     </section>
+  </div>
+</main>
+<!-- Settings: every tool's connections and the Agent Office's models (the first time, the guide on Home asks for them one by one) -->
+<main id="panel-settings" class="panel" data-panel="settings" data-title="Settings" hidden>
+  <div class="page">
+    <section class="intro">
+      <h1>Settings</h1>
+      <p>Your connections, saved on this computer only and used from here by every tool.</p>
+    </section>
 
     <section aria-labelledby="conn-title">
       <div class="section-head">
         <h2 id="conn-title">Connections</h2>
         <span class="muted" id="conn-summary"></span>
+        <button class="btn link head-link" type="button" id="setup-open">Open the step-by-step guide</button>
       </div>
       <p class="muted note">Saved on this computer only (in <code>vm-dashboard/data/</code>), and used from there by every tool. A saved token or password is never shown again: leave its field empty to keep it.</p>
       <div id="connections" class="connections"></div>
@@ -83,7 +97,7 @@
       <h1 id="locked-title"></h1>
       <p id="locked-text"></p>
       <ul id="locked-needs" class="locked-needs"></ul>
-      <div><a class="btn primary" id="locked-go" href="#home">Connect on the Home page</a></div>
+      <div><a class="btn primary" id="locked-go" href="#home">Open the setup guide</a></div>
     </section>
   </div>
 </main>

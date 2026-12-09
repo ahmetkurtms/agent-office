@@ -1,7 +1,7 @@
 # UltraCU
 
 The team's tools in one place. Each tool has its own tab; the Home tab shows how each one is doing and holds the
-connections (Navify, Azure DevOps, Retina, the codebase) that the tools use, entered once. A tool's tab opens only
+connections (Navify, Azure DevOps, Retina, the AI models) that the tools use, entered once. A tool's tab opens only
 once its connections work.
 
 | Tab | What it is | Folder |
@@ -26,20 +26,26 @@ Options are passed on to the server, for example `start.bat --port 8080`.
 
 ## Connections
 
-The Home tab asks for every connection in one place; the tools never ask for them themselves. They are saved on this
-computer only, in `vm-dashboard/data/` (git ignores it), in plain text readable by your Windows account:
+Every connection is entered in one place, **Settings** (the gear on the right of the tab bar: Connections and AI
+models); the tools never ask for them themselves. They are saved on this computer only, in `vm-dashboard/data/` (git
+ignores it), in plain text readable by your Windows account.
+
+The first time, Home opens a **step-by-step guide**: Navify, then Azure DevOps, then Retina, then (optional) GitHub
+Copilot. Each step says what the connection is for and where to get it, next to the form that saves it. Once the guide
+is closed it no longer opens by itself: a **Continue setup** banner shows on Home while something the tools need is
+missing, and **Open the step-by-step guide** in Settings opens it again. A locked tab's **Open the setup guide** opens
+it at the step that tool needs.
 
 | Connection | What is asked | Used by | Saved in |
 |---|---|---|---|
 | Navify | Control Plane API token | VM Dashboard (needed to open it) | `navify-token` |
 | Azure DevOps | Organization URL, project, personal access token (Build, Code, Test Management: Read) | Test Case Sync (needed) | `credentials.json` |
 | Retina | API address, user name + password (or `CB_AUTH_TOKEN`); for Cloudflare Access, **Sign in with Cloudflare** (or a pasted `CF_Authorization` cookie) | Test Case Sync (needed) | `credentials.json` |
-| Codebase | Repository, branch, test folder (read through Azure DevOps) | Test Case Sync | `credentials.json` |
 | GitHub Copilot | **Sign in with GitHub** (GitHub CLI), or a fine-grained token with the *Copilot Requests* permission | Agent Office: Claude, Gemini and GPT models | GitHub CLI's own store, or `credentials.json` |
 | Anthropic / Google / OpenAI | API keys (fallback when Copilot cannot be used) | Agent Office | `credentials.json` |
 
-Addresses default to the team's own (`dev.azure.com/diaitads`, `Nexus-Automation`, `retina.roche.com`,
-`nxa-test-automation@main/test/E2E`). Saving a token or password tries it once with the service: a refused one keeps
+Addresses default to the team's own (`dev.azure.com/diaitads`, `Nexus-Automation`, `retina.roche.com`). The codebase
+is not set here: Test Case Sync uses its own (`nxa-test-automation@main/test/E2E`). Saving a token or password tries it once with the service: a refused one keeps
 the tool's tab locked and says why; a service that cannot be reached (VPN off) does not. A saved secret is never sent
 back to the browser. With demo data (`start-demo.bat`) the VM Dashboard opens without Navify.
 
