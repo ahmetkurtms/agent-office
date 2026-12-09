@@ -102,7 +102,12 @@ body.embedded .brand .logo,body.embedded #brand{display:none}
 
 /* command bar */
 .command{position:fixed;bottom:22px;left:calc((100% - var(--side) - 16px) / 2);transform:translateX(-50%);width:min(600px,calc(100% - var(--side) - 80px));display:flex;align-items:center;gap:10px;padding:8px 8px 8px 14px;border-radius:20px;z-index:3}
-.command .tag{font-family:"Space Grotesk",sans-serif;font-size:11px;font-weight:700;letter-spacing:.08em;color:var(--coral-d);background:rgba(255,122,89,.12);padding:6px 8px;border-radius:8px}
+.command .to{appearance:none;-webkit-appearance:none;flex:none;max-width:190px;font-family:"Space Grotesk",sans-serif;font-size:12px;font-weight:700;letter-spacing:.04em;cursor:pointer;
+  color:var(--to-ink,var(--coral-d));background:var(--to-bg,rgba(255,122,89,.12)) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238a7f72' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 9px center;
+  border:1px solid transparent;border-radius:8px;padding:6px 26px 6px 9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:background-color .15s}
+.command .to:hover{border-color:rgba(59,52,44,.12)}
+.command .to:focus-visible{outline:2px solid var(--coral);outline-offset:1px}
+.command .to option,.command .to optgroup{font-family:Inter,sans-serif;color:var(--ink);background:#fff;letter-spacing:0}
 .command input{flex:1;border:none;outline:none;background:transparent;font:inherit;font-size:15px;color:var(--ink);padding:10px 4px;min-width:0}
 .command input::placeholder{color:#a3978a}
 .send{background:var(--coral);color:#fff;font-weight:600;font-size:14px;padding:11px 18px;border-radius:14px;box-shadow:0 4px 14px rgba(255,122,89,.35);transition:transform .15s,background .15s}
@@ -170,8 +175,8 @@ body.embedded .brand .logo,body.embedded #brand{display:none}
 </aside>
 
 <form class="command glass" id="command" autocomplete="off">
-  <span class="tag">CEO</span>
-  <input id="commandInput" maxlength="600" placeholder="Tell the CEO what you need…">
+  <select class="to" id="recipient" aria-label="Who to talk to" title="Who to talk to: the CEO, or one agent directly"><option value="ceo">CEO</option></select>
+  <input id="commandInput" maxlength="600" placeholder="Tell the CEO what you need…" aria-label="Message">
   <button class="send" id="commandSend" type="submit">Send</button>
 </form>
 
@@ -200,6 +205,8 @@ body.embedded .brand .logo,body.embedded #brand{display:none}
  *          model there is planned; its menu is shown but stays off until the backend can save the choice.
  *   GET  /api/tokens          → { agents:{ <agentId>: <tokens used today> } }
  *   POST /api/ceo  {text}     → 200 when accepted (the result arrives as events)
+ *   POST /api/agents/<id>/ask  {text} → 200 when accepted: a question straight to one agent (picked left of the message box);
+ *                             it answers with a message event { from:<id>, to:'you', text } (and run events while it works)
  *   GET  /api/events?last=30  → Server-Sent Events, the event name is the type:
  *        run_started   { time, run_id, agent, label }
  *        progress      { time, run_id, agent, tool, detail }           tool = Read|Write|Edit|Grep|Glob|Bash|WebSearch|WebFetch|Task|Agent|...
@@ -1166,6 +1173,17 @@ async function askCeo(text) {
   ceoBusy = false; $('commandSend').disabled = false;
 }
 
+// a question straight to one agent (picked left of the message box), not through the CEO
+async function askAgent(id, text) {
+  const clean = text.trim().slice(0, 600), a = findAgent(id); if (!clean || !a) return;
+  handleMessage({ from:'you', to:id, text:clean, onArrive:() => { if (DEMO) demo.ask(id, clean); } }, false, true);
+  if (DEMO) return;
+  try {
+    const { status, data } = await postJSON('/api/agents/' + encodeURIComponent(id) + '/ask', { text:clean });
+    if (status !== 200) { feedAdd({ from:id, to:'you', text:'Request failed: ' + (data.error || data.detail || 'HTTP ' + status), kind:'error' }); if (a.state === 'queued') sleep(a); }
+  } catch { feedAdd({ from:id, to:'you', text:'Could not reach the server.', kind:'error' }); if (a.state === 'queued') sleep(a); }
+}
+
 /* ---------- demo engine (no backend requests, zero cost) ---------- */
 // The demo plays made-up stories along the workflow in docs/WORKFLOW.md. A story is one or more chains of stages; a stage is one
 // run at one agent. When a stage finishes, its message (say) goes to the agent of the next stage, which then runs; the last
@@ -1322,7 +1340,29 @@ const demo = (() => {
     });
   };
   const chainsOf = (key, team) => (DEMO_STORIES[key]?.(team) || []).map(c => c.filter(s => findAgent(s.agent))).filter(c => c.length);
+  // what each agent keeps its latest work in (the demo's file names), so an answer can point there
+  const NOTES = { 'dev-bug-fixer':'fix-suggestions.md', 'dev-backlog-fixer':'fix-suggestions.md', 'dev-mr-writer':'merge-requests.md',
+    'dev-vuln-scanner':'vulnerability-report.md', 'test-vuln-scanner':'vulnerability-report.md', 'dev-vm-monitor':'vm-health.md',
+    'test-vm-monitor':'vm-health.md', 'dev-feature-advisor':'dev-recommendations.md', 'dev-requirements':'requirements-notes.md',
+    'test-ready-explainer':'ready-to-test.md', 'test-sync-checker':'sync-report.md', 'test-pipeline-fixer':'pipeline-fix.md',
+    'test-branch-keeper':'cleanup-list.md', 'test-precheck':'precheck.md', 'test-case-designer':'new-test-cases.md', 'test-coverage':'coverage-report.md' };
   return {
+    // a question straight to one agent: it reads its latest notes and answers you
+    ask(id, text) {
+      const a = findAgent(id); if (!a) return;
+      const known = a.lastSummary;   // its last real work; answering the question must not replace it
+      const file = NOTES[id] || 'notes.md', word = (text.match(/[\p{L}\p{N}-]{4,}/u) || [''])[0];
+      const stage = { agent:id, label:'Your question: ' + shorten(text, 40),
+        steps:[['Read', 'file_path=' + file], ...(word ? [['Grep', 'pattern=' + word]] : []), ['TodoWrite', 'answer']],
+        summary:'Answered your question.' };
+      runWhenFree(stage, () => {
+        const when = triggerOf(a).text;
+        if (known) a.lastSummary = known;
+        const answer = (known ? 'My latest run: ' + known : 'Nothing new since my last run.') +
+          ' Details are in ' + file + '.' + (when ? ' I run ' + (/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)/.test(when) ? when : when.charAt(0).toLowerCase() + when.slice(1)) + '.' : '');
+        handleMessage({ from:id, to:'you', text:answer }, false, false);
+      });
+    },
     ceo(text) {
       const run_id = 'demo-ceo-' + Date.now();
       emit({ type:'ceo_started', run_id });
@@ -1429,7 +1469,39 @@ canvasEl.addEventListener('pointerup', e => {
   const room = findRoom(h.room);
   highlightRoom(room.id); goToRoom(room);
 });
-$('command').addEventListener('submit', e => { e.preventDefault(); const i = $('commandInput'); askCeo(i.value); i.value = ''; });
+// who the message goes to: the CEO (it hands work out), or one agent directly with a question
+function buildRecipients() {
+  const sel = $('recipient'), teamOf = a => findRoom(a.room)?.team ?? null;
+  const groups = [...TEAMS.map(t => [t.name, AGENTS.filter(a => teamOf(a) === t.id)]), ['Other agents', AGENTS.filter(a => a.id !== 'ceo' && !TEAMS.some(t => t.id === teamOf(a)))]];
+  groups.forEach(([label, list]) => {
+    if (!list.length) return;
+    const g = document.createElement('optgroup'); g.label = label;
+    list.forEach(a => g.append(new Option(a.name, a.id)));
+    sel.append(g);
+  });
+  sel.onchange = () => {
+    const id = sel.value, a = id !== 'ceo' && findAgent(id), team = a && TEAMS.find(t => t.id === teamOf(a));
+    sel.style.setProperty('--to-ink', a ? team?.colors?.ink || '#3b342c' : '');
+    sel.style.setProperty('--to-bg', a ? 'color-mix(in srgb, ' + agentColor(id) + ' 30%, transparent)' : '');
+    $('commandInput').placeholder = a ? 'Ask ' + a.name + '…' : 'Tell the CEO what you need…';
+    fitRecipient();
+    $('commandSend').disabled = !a && ceoBusy;
+    const room = a && findRoom(a.room); if (room) { highlightRoom(room.id); goToRoom(room); }
+    $('commandInput').focus();
+  };
+}
+// the chip is as wide as the name picked (a select is otherwise as wide as its longest option)
+function fitRecipient() {
+  const sel = $('recipient'), m = document.createElement('canvas').getContext('2d');
+  m.font = '700 12px "Space Grotesk"'; m.letterSpacing = '.48px';
+  sel.style.width = Math.ceil(m.measureText(sel.selectedOptions[0]?.text || '').width + 38) + 'px';
+}
+buildRecipients(); fitRecipient();
+$('command').addEventListener('submit', e => {
+  e.preventDefault(); const i = $('commandInput'), to = $('recipient').value;
+  if (to === 'ceo') askCeo(i.value); else askAgent(to, i.value);
+  i.value = '';
+});
 
 /* ---------- agent labels (non-overlapping) ---------- */
 const labelRoot = $('labels');

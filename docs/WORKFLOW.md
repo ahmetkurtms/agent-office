@@ -133,6 +133,7 @@ and **Azure DevOps (Test)**, and both are the same script.
 |---|---|
 | **Office layout** | One office: the CEO in the middle, the **Dev team**'s six rooms (one per area) along one long side and the **Test team**'s six along the other. Each side is in its team's colour (Dev blue, Test green), with the team's name written once, faintly, along its long edge. |
 | **Triggers** | Mixed. Some work starts from the CEO, some agents run on a schedule. The UI should show each agent's trigger. |
+| **Talking to agents** | The message box talks to the **CEO** by default; the picker on its left can pick one agent instead (grouped by team), to ask it something directly, for example the Branch Keeper which branches can go. Work is still handed out by the CEO. |
 | **Waiting for you** | Merging, deleting and publishing stay with the user. What an agent prepares for that (a merge request draft, a branch cleanup list, test runs to publish to Retina, a pipeline fix) shows as **N waiting for you** in the office's top bar; the list opens on click and each item is marked **Done** once handled. |
 | **Diagram highlights** | Mean nothing. All items are equal. |
 | **Room names** | The Code Coverage area is called **Test Coverage** on the Test team's side. |
