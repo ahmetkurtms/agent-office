@@ -1,4 +1,4 @@
-"""Connections for the team's tools (Azure DevOps, Retina, the codebase), entered once on the Home page.
+"""Connections for the team's tools (Azure DevOps, Retina, the AI models), entered once on the Home page.
 
 They stay on this computer, in data/credentials.json next to the history database (git ignores data/). The secrets
 are never sent back to the browser: the API only says whether each one is saved. The Navify token is not here: it has
@@ -27,9 +27,10 @@ from pydantic import BaseModel, Field
 log = logging.getLogger(__name__)
 
 FILE_NAME = "credentials.json"
-Service = Literal["azure_devops", "retina", "codebase", "github", "anthropic", "gemini", "openai"]
-SERVICES: tuple[str, ...] = ("azure_devops", "retina", "codebase", "github", "anthropic", "gemini", "openai")
-NAMES = {"azure_devops": "Azure DevOps", "retina": "Retina", "codebase": "Codebase", "github": "GitHub Copilot",
+# The codebase is not here: Test Case Sync uses its own (nxa-test-automation@main /test/E2E).
+Service = Literal["azure_devops", "retina", "github", "anthropic", "gemini", "openai"]
+SERVICES: tuple[str, ...] = ("azure_devops", "retina", "github", "anthropic", "gemini", "openai")
+NAMES = {"azure_devops": "Azure DevOps", "retina": "Retina", "github": "GitHub Copilot",
          "anthropic": "Anthropic (Claude)", "gemini": "Google (Gemini)", "openai": "OpenAI (ChatGPT)"}
 AI_KEYS = ("anthropic", "gemini", "openai")
 
@@ -49,11 +50,6 @@ SPEC: dict[str, dict[str, tuple[str, Optional[str]]]] = {
         # "cloudflared": signed in to Cloudflare Access with cloudflared (cfaccess.py), which gives the token from then
         # on. Set by the backend after that sign-in, never by the form; a pasted cf_token wins over it.
         "cf_mode": ("text", None),
-    },
-    "codebase": {  # read from Azure DevOps with its token: nothing secret of its own
-        "repo": ("text", "nxa-test-automation"),
-        "branch": ("text", "main"),
-        "path": ("text", "/test/E2E"),
     },
     # The Agent Office's models. GitHub Copilot: signed in with the GitHub CLI (method "gh": gh keeps the token, nothing
     # secret here) or a fine-grained personal access token with the Copilot Requests permission (secret).
@@ -174,8 +170,6 @@ class Credentials:
                     value = value if value.strip() else None  # a password: its spaces may be part of it
                 else:
                     value = value.strip() or None
-                if value and (service, name) == ("codebase", "path") and not value.startswith("/"):
-                    value = "/" + value
                 entry[name] = value
             entry = {k: v for k, v in entry.items() if v is not None}
             if {k: entry.get(k) for k in SPEC[service]} != before:
@@ -257,4 +251,4 @@ def _complete(service: str, entry: dict) -> bool:
         return bool(entry.get("secret")) or entry.get("method") == "gh"
     if service in AI_KEYS:
         return bool(entry.get("secret"))
-    return True  # codebase: its defaults will do
+    return True

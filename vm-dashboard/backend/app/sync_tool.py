@@ -1,8 +1,8 @@
 """Test Case Sync, served at /sync/: the Allure <-> RETINA sync dashboard in test-case-sync/ next to this app.
 
 It runs inside this server (it needs only Python's standard library) in its "managed" mode: it does not ask for
-credentials itself but uses the connections saved on the Home page (credentials.py), Azure DevOps, Retina and the
-codebase, and is given them again whenever they change. The same package still runs on its own with its run.bat.
+credentials itself but uses the connections saved on the Home page (credentials.py), Azure DevOps and Retina, and is
+given them again whenever they change. The codebase is its own setting (nxa-test-automation@main /test/E2E). The same package still runs on its own with its run.bat.
 
 The Home page's Save tries a new Azure DevOps or Retina secret once, with the sync tool's own clients, so a typo
 shows there and not later inside the tool.
@@ -62,12 +62,13 @@ class SyncTool:
         """Gives the sync tool the saved connections (what is not saved is empty: it never uses its env vars)."""
         if not self.available:
             return
-        azdo, retina, code = (self.credentials.resolved(s) for s in ("azure_devops", "retina", "codebase"))
+        azdo, retina = (self.credentials.resolved(s) for s in ("azure_devops", "retina"))
+        own = self.settings  # the codebase: the sync tool's own setting, kept as it is
         self._cf_given = self._cf_token(retina)
         self.service.set_connections(
             azdo_org=azdo["url"], azdo_project=azdo["project"], azdo_pat=azdo["secret"] or "",
             retina_api=retina["url"], retina_auth=self._retina_auth(retina), cf_access_token=self._cf_given,
-            code_repo=code["repo"], code_branch=code["branch"], code_path=code["path"],
+            code_repo=own.code_repo, code_branch=own.code_branch, code_path=own.code_path,
         )
 
     # ---- Cloudflare Access in front of Retina
