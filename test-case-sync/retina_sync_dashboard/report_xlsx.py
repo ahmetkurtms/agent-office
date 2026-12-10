@@ -7,13 +7,10 @@ import zipfile
 from typing import Any, Optional
 from xml.sax.saxutils import escape
 
-# Most specific / actionable cause first; the first match is the headline solution for a test.
-PRIORITY = [
-	"CB_HARDCODED_LABEL", "DUPLICATE_TCID_CODEBASE", "DUPLICATE_TCID_PIPELINE", "CB_INVALID_GUID", "PIPE_INVALID_LABEL",
-	"DUPLICATE_INTERNALTCID_CODEBASE", "DUPLICATE_LABEL_PIPELINE", "CB_NO_INTERNALTCID", "PIPE_NO_TCID",
-	"ID_CONSUMED_BY_OTHER", "TCID_DRIFT", "DUPLICATE_TITLE_PIPELINE", "RETINA_NOT_CREATED", "STATUS_DIFF",
-	"RETINA_EXTRA", "NOT_EXECUTED", "NOT_ON_MAIN",
-]
+from .sync_core import FINDINGS
+
+# Most specific / actionable cause first; the first match is the headline solution for a test (sync_core.FINDINGS' order).
+PRIORITY = list(FINDINGS)
 
 STATE_TEXT = {
 	"MISSING": "Missing in RETINA",
@@ -23,25 +20,8 @@ STATE_TEXT = {
 	"MATCH": "Synced (ID problem)",
 }
 
-CAUSE_NAME = {
-	"CB_HARDCODED_LABEL": "Hard-coded InternalTcId",
-	"DUPLICATE_TCID_CODEBASE": "Duplicate TcId (codebase)",
-	"DUPLICATE_TCID_PIPELINE": "Duplicate TcId (pipeline)",
-	"CB_INVALID_GUID": "Invalid GUID (codebase)",
-	"PIPE_INVALID_LABEL": "Invalid GUID (pipeline)",
-	"DUPLICATE_INTERNALTCID_CODEBASE": "Duplicate InternalTcId (codebase)",
-	"DUPLICATE_LABEL_PIPELINE": "Duplicate InternalTcId (pipeline)",
-	"CB_NO_INTERNALTCID": "Missing InternalTcId",
-	"PIPE_NO_TCID": "Missing TcId",
-	"ID_CONSUMED_BY_OTHER": "ID used by another test",
-	"TCID_DRIFT": "TcId changed on main",
-	"DUPLICATE_TITLE_PIPELINE": "Duplicate test title",
-	"RETINA_NOT_CREATED": "Not created in RETINA",
-	"STATUS_DIFF": "Result differs",
-	"RETINA_EXTRA": "Extra in RETINA",
-	"NOT_EXECUTED": "Not executed",
-	"NOT_ON_MAIN": "Not on main",
-}
+# the same names as on the page
+CAUSE_NAME = {code: title for code, (title, _severity) in FINDINGS.items()}
 
 COLUMNS = [
 	("Test Category", 22), ("RETINA Category Run", 16), ("Test Case Name", 60), ("Owner", 16),

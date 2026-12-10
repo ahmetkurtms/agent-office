@@ -44,3 +44,9 @@ The UltraCU side is tested in `vm-dashboard/backend/tests/test_sync_tool.py`.
   `POST api/scan/cancel` stops it. The page shows a progress bar, fills the tables as runs finish and picks a running
   scan up again after a reload. A scan with *ignore cache* reads the codebase once, not once per run.
   (`server.py`: `ScanJob`, `start_scan`; `clients.py`: `test_run_tree(on_progress=…)`; `tests/test_scan_job.py`.)
+- `static/index.html` in the UI language of UltraCU's VM Dashboard (its colours, light and dark theme, panels, tables,
+  statuses as an icon and a word); verdicts in words (*In sync*, *Mismatch*, *RETINA not readable*…) with what each
+  means; verdict tiles that filter the table.
+- Findings in plain words: each has a title and a severity (`sync_core.FINDINGS`: *must be fixed*, *check*, *nothing
+  to fix*), what is wrong and what to do. A test shows its most specific cause first and folds the others away; the
+  causes above the tests filter them. The Excel report uses the same titles and order.

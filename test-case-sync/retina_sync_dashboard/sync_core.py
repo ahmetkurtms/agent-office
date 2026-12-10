@@ -543,30 +543,64 @@ def attach_codebase(report: dict[str, Any], cases: Optional[list[dict[str, Any]]
 	}
 
 
+# What each finding is called on the page and in the Excel report, and how serious it is:
+#   error   - the pipeline and RETINA cannot agree until it is fixed
+#   warning - most likely wrong: worth a look
+#   info    - expected, nothing to fix
+# The order is the priority: the most specific, most actionable cause first (a test's first finding is its headline).
+FINDINGS: dict[str, tuple[str, str]] = {
+	"CB_HARDCODED_LABEL": ("Hard-coded InternalTcId", "error"),
+	"DUPLICATE_TCID_CODEBASE": ("Same TcId in several scenarios", "error"),
+	"DUPLICATE_TCID_PIPELINE": ("Same TcId in several results", "error"),
+	"CB_INVALID_GUID": ("ID in the codebase is not a GUID", "error"),
+	"PIPE_INVALID_LABEL": ("Published with an invalid InternalTcId", "error"),
+	"DUPLICATE_INTERNALTCID_CODEBASE": ("Same InternalTcId in several scenarios", "error"),
+	"DUPLICATE_LABEL_PIPELINE": ("Same InternalTcId in several results", "error"),
+	"CB_NO_INTERNALTCID": ("No @InternalTcId tag", "error"),
+	"PIPE_NO_TCID": ("Result has no TcId", "warning"),
+	"ID_CONSUMED_BY_OTHER": ("Its ID was taken by another test", "error"),
+	"TCID_DRIFT": ("TcId changed on main since the run", "warning"),
+	"DUPLICATE_TITLE_PIPELINE": ("Several results with the same title", "warning"),
+	"RETINA_NOT_CREATED": ("No test run in RETINA", "error"),
+	"STATUS_DIFF": ("Result differs in RETINA", "warning"),
+	"RETINA_EXTRA": ("In RETINA, but not in this run", "warning"),
+	"NOT_EXECUTED": ("Not run by the pipeline", "warning"),
+	"ADDED_AFTER_RUN": ("Added after this run", "info"),
+	"NOT_ON_MAIN": ("No longer on main", "info"),
+}
+
+
+def finding(code: str, problem: str, fix: str) -> dict[str, str]:
+	title, severity = FINDINGS.get(code, (code.replace("_", " ").capitalize(), "warning"))
+	rank = list(FINDINGS).index(code) if code in FINDINGS else len(FINDINGS)
+	return {"code": code, "title": title, "severity": severity, "rank": rank, "problem": problem, "fix": fix}
+
+
 def explain_not_run(row: dict[str, Any], queue_time: Optional[str], commits: list[dict[str, Any]]) -> None:
 	"""Replace the generic NOT_EXECUTED finding with evidence from git history / @CreationDate."""
-	finding = next((f for f in row.get("findings") or [] if f["code"] == "NOT_EXECUTED"), None)
-	if not finding or not queue_time:
+	found = next((f for f in row.get("findings") or [] if f["code"] == "NOT_EXECUTED"), None)
+	if not found or not queue_time:
 		return
 	run_day = queue_time[:16].replace("T", " ")
 	created = ((row.get("codebase") or {}).get("creationDate") or "").strip()
 	after = [c for c in commits if (c.get("date") or "") > queue_time]
 	if after:
 		c = after[-1]
-		finding.update(code="ADDED_AFTER_RUN",
-			problem=f"Scenario file changed on main after this run started ({run_day} UTC): commit {c['id']} on {(c['date'] or '')[:16].replace('T', ' ')} by {c['author']} — '{c['message']}'.",
-			fix="Not a sync problem: the next run on main will execute it and import it to RETINA.")
-		row["notRunReason"] = f"Added after run ({c['id']}, {(c['date'] or '')[:10]})"
+		found.update(finding("ADDED_AFTER_RUN",
+			f"Its feature file changed on main after this run started ({run_day} UTC): commit {c['id']} on "
+			f"{(c['date'] or '')[:16].replace('T', ' ')} by {c['author']}, '{c['message']}'.",
+			"Nothing to fix: the next run on main runs it and imports it to RETINA."))
+		row["notRunReason"] = f"Added after the run ({c['id']}, {(c['date'] or '')[:10]})"
 	elif created and created > queue_time[:10]:
-		finding.update(code="ADDED_AFTER_RUN",
-			problem=f"@CreationDate:{created} is after this run started ({run_day} UTC).",
-			fix="Not a sync problem: the next run on main will execute it and import it to RETINA.")
-		row["notRunReason"] = f"Created {created}, after run"
+		found.update(finding("ADDED_AFTER_RUN",
+			f"Its @CreationDate:{created} is after this run started ({run_day} UTC).",
+			"Nothing to fix: the next run on main runs it and imports it to RETINA."))
+		row["notRunReason"] = f"Created {created}, after the run"
 	else:
-		finding["problem"] = (f"Scenario existed on main before this run ({run_day} UTC)" +
-			(f", @CreationDate:{created}" if created else "") + " but the pipeline produced no Allure result for it.")
-		finding["fix"] = "Check the category filter/tags in the pipeline, test discovery, or a crash of the test host for this feature."
-		row["notRunReason"] = "Existed before run, no result"
+		found["problem"] = (f"The scenario was on main before this run started ({run_day} UTC)" +
+			(f", @CreationDate:{created}" if created else "") + ", but the pipeline produced no Allure result for it.")
+		found["fix"] = "Check the pipeline's category filter and tags, test discovery, or whether the test host crashed on this feature."
+		row["notRunReason"] = "On main before the run, no result"
 	row["problem"] = " ".join(f["problem"] for f in row["findings"])
 	row["fix"] = " ".join(dict.fromkeys(f["fix"] for f in row["findings"]))
 
@@ -622,7 +656,8 @@ def _who(items: list[dict[str, Any]], limit: int = 4) -> str:
 
 
 def diagnose(rows: list[dict[str, Any]], cases: Optional[list[dict[str, Any]]] = None) -> None:
-	"""Attach evidence-based findings ('findings', 'problem', 'fix') to every non-matching row."""
+	"""Attach evidence-based findings ('findings', 'problem', 'fix') to every non-matching row. Each finding has a
+	code, a title and a severity (FINDINGS), what is wrong (problem) and what to do (fix)."""
 	ev = _evidence(rows, cases or [])
 	for r in rows:
 		state = r["state"]
@@ -633,76 +668,79 @@ def diagnose(rows: list[dict[str, Any]], cases: Optional[list[dict[str, Any]]] =
 		findings: list[dict[str, str]] = []
 
 		def add(code: str, problem: str, fix: str) -> None:
-			findings.append({"code": code, "problem": problem, "fix": fix})
+			findings.append(finding(code, problem, fix))
 
 		if state != "MATCH" or r.get("invalidTcid"):
-			# --- Codebase-side identity problems ---
+			# --- codebase: the scenario's own IDs ---
 			for value, kind in ((cb_label, "InternalTcId"), (cb_run, "TcId")):
 				if value and not _valid_tcid(value):
-					add("CB_INVALID_GUID", f"Codebase {kind} '{value}' is not a valid GUID ({cb.get('file')}).",
-						f"Replace '{value}' with a real, unique GUID in {cb.get('file')}.")
+					add("CB_INVALID_GUID", f"In the codebase its {kind} is '{value}', which is not a GUID ({cb.get('file')}).",
+						f"Replace '{value}' with a new GUID in {cb.get('file')}.")
 			if cb and not cb.get("internalTag"):
-				add("CB_NO_INTERNALTCID", f"Scenario has no @InternalTcId tag ({cb.get('file')}); the importer has no ID to link to a RETINA test case.",
+				add("CB_NO_INTERNALTCID", f"The scenario has no @InternalTcId tag, so the importer cannot link its result to a RETINA test case ({cb.get('file')}).",
 					"Add @InternalTcId:<TcId> above the scenario.")
 			if cb.get("internalTag") and "<" not in str(cb.get("internalTag")) and cb_run and cb_label and cb_run != cb_label:
-				add("CB_HARDCODED_LABEL", f"@InternalTcId is hard-coded to '{cb.get('internalTag')}' while the Examples row TcId is '{cb.get('runTcid')}'.",
-					"Use @InternalTcId:<TcId> so every Examples row is imported with its own TcId.")
+				add("CB_HARDCODED_LABEL", f"@InternalTcId is fixed to '{cb.get('internalTag')}', but this Examples row's TcId is '{cb.get('runTcid')}': "
+					"every row of the outline is imported under the same ID.",
+					"Write @InternalTcId:<TcId>, so that each Examples row is imported with its own TcId.")
 			if (cb_run or run) and len(ev["cbRun"].get(cb_run or run, [])) > 1:
-				add("DUPLICATE_TCID_CODEBASE", f"TcId {cb_run or run} is used by {len(ev['cbRun'][cb_run or run])} scenarios in the codebase: {_who(ev['cbRun'][cb_run or run])}.",
-					"Generate a new GUID for every scenario/Examples row that copies this TcId.")
+				add("DUPLICATE_TCID_CODEBASE", f"TcId {cb_run or run} is used by {len(ev['cbRun'][cb_run or run])} scenarios: {_who(ev['cbRun'][cb_run or run])}. "
+					"RETINA keeps one test run per ID, so they overwrite each other.",
+					"Give each of these scenarios (or Examples rows) its own new GUID.")
 			if cb_label and len(ev["cbLabel"].get(cb_label, [])) > 1 and _valid_tcid(cb_label):
-				add("DUPLICATE_INTERNALTCID_CODEBASE", f"InternalTcId {cb_label} is shared by {len(ev['cbLabel'][cb_label])} cases: {_who(ev['cbLabel'][cb_label])}.",
-					"Give each case its own InternalTcId (or use @InternalTcId:<TcId>).")
+				add("DUPLICATE_INTERNALTCID_CODEBASE", f"InternalTcId {cb_label} is shared by {len(ev['cbLabel'][cb_label])} scenarios: {_who(ev['cbLabel'][cb_label])}.",
+					"Give each its own InternalTcId, or write @InternalTcId:<TcId>.")
 
-			# --- Pipeline-side identity problems ---
+			# --- pipeline: the IDs the result was published with ---
 			if r.get("allureStatus") is not None:
 				if run and len(ev["pipeRun"].get(run, [])) > 1:
-					add("DUPLICATE_TCID_PIPELINE", f"In the Allure artifact {len(ev['pipeRun'][run])} results carry TcId {run}: {_who(ev['pipeRun'][run])}. RETINA keeps one test run per ID, so the others overwrite each other.",
-						"Make the TcId unique in the feature file(s) that produced these results.")
+					add("DUPLICATE_TCID_PIPELINE", f"{len(ev['pipeRun'][run])} results of this run carry TcId {run}: {_who(ev['pipeRun'][run])}. "
+						"RETINA keeps one test run per ID, so only one of them shows there.",
+						"Make the TcId unique in the feature files of these results.")
 				if label and len(ev["pipeLabel"].get(label, [])) > 1:
-					add("DUPLICATE_LABEL_PIPELINE", f"{len(ev['pipeLabel'][label])} Allure results share the InternalTcId label '{r.get('tcid')}': {_who(ev['pipeLabel'][label])}.",
-						"Ensure every result has a unique InternalTcId label.")
+					add("DUPLICATE_LABEL_PIPELINE", f"{len(ev['pipeLabel'][label])} results of this run share InternalTcId '{r.get('tcid')}': {_who(ev['pipeLabel'][label])}.",
+						"Give every result its own InternalTcId.")
 				if label and not _valid_tcid(label):
-					add("PIPE_INVALID_LABEL", f"Allure result was published with InternalTcId label '{r.get('tcid')}' (not a GUID).",
-						"Fix the @InternalTcId tag in the feature file; the label is copied verbatim into Allure.")
+					add("PIPE_INVALID_LABEL", f"The result was published with InternalTcId '{r.get('tcid')}', which is not a GUID, so RETINA cannot link it.",
+						"Fix the @InternalTcId tag in the feature file: Allure copies it as it is.")
 				if not r.get("runTcid"):
-					add("PIPE_NO_TCID", "Allure result has no TcId parameter (scenario is not an Outline with a TcId column).",
-						"Add a TcId column to Examples, or rely on a valid @InternalTcId.")
+					add("PIPE_NO_TCID", "The result has no TcId: its scenario has no TcId column in its Examples.",
+						"Add a TcId column to the Examples, or make sure @InternalTcId is a valid GUID.")
 				if run and cb_run and run != cb_run:
-					add("TCID_DRIFT", f"Pipeline ran with TcId {run} but main now has {cb_run} for this scenario.",
-						"The TcId changed after the test image was built; re-run with the current image.")
+					add("TCID_DRIFT", f"The run used TcId {run}, but main now has {cb_run} for this scenario.",
+						"The ID changed after the test image was built: the next run with the current image uses the new one.")
 				if len(ev["pipeTitle"].get(title, [])) > 1:
-					add("DUPLICATE_TITLE_PIPELINE", f"{len(ev['pipeTitle'][title])} Allure results have the same title; RETINA test runs are named by title so they collide.",
-						"Make scenario titles unique (e.g. include the Examples value in the title).")
+					add("DUPLICATE_TITLE_PIPELINE", f"{len(ev['pipeTitle'][title])} results of this run have this title. RETINA names test runs by title, so they cannot be told apart there.",
+						"Make the titles unique, for example by putting the Examples value in the title.")
 
-			# --- RETINA-side ---
+			# --- RETINA ---
 			if state == "MISSING" and not findings:
-				add("RETINA_NOT_CREATED", "IDs are valid and unique, but RETINA created no test run for this result.",
-					"Check the 'Upload … to RETINA API' log for this test, and that the TcId exists as a RETINA test case.")
+				add("RETINA_NOT_CREATED", "Its IDs are valid and unique, yet RETINA has no test run for this result.",
+					"Look for this test in the 'Upload … to RETINA API' log, and check that its TcId exists as a test case in RETINA.")
 			if state == "STATUS_DIFF":
 				if r.get("pairing") == "title-group":
-					add("STATUS_DIFF", f"Allure '{r.get('allureStatus')}' vs RETINA '{r.get('retinaStatus')}'. {r.get('titleGroupSize')} results share this title, so this pairing is by title only: "
-						"RETINA has fewer results with this status than the pipeline. The exact counterpart cannot be identified.",
-						"Make the titles unique; until then compare per-status counts of the title group, not individual rows.")
+					add("STATUS_DIFF", f"Pipeline: {r.get('allureStatus')}, RETINA: {r.get('retinaStatus')}. {r.get('titleGroupSize')} results share this title, so they are "
+						"paired by title only: RETINA has fewer results with this outcome than the pipeline, but which one is off cannot be told.",
+						"Make the titles unique; until then compare how many results of this title have each outcome, not single rows.")
 				else:
-					add("STATUS_DIFF", f"Allure '{r.get('allureStatus')}' vs RETINA '{r.get('retinaStatus')}'.",
-						"If a duplicate ID is listed above, RETINA holds another result; otherwise re-import the category.")
+					add("STATUS_DIFF", f"Pipeline: {r.get('allureStatus')}, RETINA: {r.get('retinaStatus')}.",
+						"If a duplicate ID is listed above, RETINA holds another test's result; otherwise import this category again.")
 			if state == "EXTRA":
 				same = ev["cbTitle"].get(_retina_title(str(r.get("retinaName") or r["name"])), [])
-				add("RETINA_EXTRA", f"RETINA test run '{r.get('retinaName') or r['name']}' has no Allure result with that title." +
-					(f" Codebase has {_who(same)}." if same else " No scenario with that title exists on main."),
-					"Usually a duplicate title/ID in the same import, or a leftover from an earlier import of this root.")
+				add("RETINA_EXTRA", f"RETINA has a test run '{r.get('retinaName') or r['name']}' that matches no result of this run." +
+					(f" The codebase has {_who(same)}." if same else " Main has no scenario with that title."),
+					"Usually a duplicate title or ID in the same import, or left over from an earlier import into this root run.")
 			if state == "NOT_IN_PIPELINE":
 				other = [p for p in ev["pipeRun"].get(cb_run or "", []) + ev["pipeLabel"].get(cb_label or "", []) if p is not r]
 				if other:
-					add("ID_CONSUMED_BY_OTHER", f"Its ID was matched by another pipeline result: {_who(other)} (same TcId/InternalTcId).",
+					add("ID_CONSUMED_BY_OTHER", f"Another result of this run has its TcId or InternalTcId: {_who(other)}.",
 						"Duplicate ID: give this scenario its own GUID.")
 				else:
-					add("NOT_EXECUTED", "No Allure result with this TcId, InternalTcId or title exists in the artifact.",
-						"Scenario was added after the test image was built, filtered out by tags, or not discovered; re-run with the current image.")
+					add("NOT_EXECUTED", "This run has no result with its TcId, InternalTcId or title.",
+						"It was added after the test image was built, left out by the tags, or not discovered: the next run with the current image should run it.")
 			if r.get("allureStatus") is not None and r.get("inCodebase") is False:
-				add("NOT_ON_MAIN", "Pipeline ran this test, but no scenario with its TcId, InternalTcId or title exists on main.",
-					"Renamed or removed after the run, or TcId changed; nothing to fix if intentional.")
+				add("NOT_ON_MAIN", "The pipeline ran it, but main has no scenario with its TcId, InternalTcId or title any more.",
+					"Renamed or removed after the run, or its TcId changed: nothing to do if that was intended.")
 
 		r["findings"] = findings
 		r["problem"] = " ".join(f["problem"] for f in findings) or None
