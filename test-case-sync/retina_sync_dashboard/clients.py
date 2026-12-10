@@ -14,7 +14,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from .sync_core import normalize_retina_result, retina_step_texts, step_signature
 
@@ -224,11 +224,15 @@ class RetinaClient:
 				return ids
 			page += 1
 
-	def test_run_tree(self, root_id: int, max_depth: int = 4) -> dict[str, Any]:
-		"""Collect leaf test runs under a root test run with their results."""
+	def test_run_tree(self, root_id: int, max_depth: int = 4, on_progress: Optional[Callable[[int, int], None]] = None) -> dict[str, Any]:
+		"""Collect leaf test runs under a root test run with their results.
+
+		on_progress(read, known): called while the test runs are read, one request each; known grows as the tree is
+		walked. It may raise to stop the walk (a cancelled scan)."""
 		root = self.item(root_id)
 		leaves: list[dict[str, Any]] = []
 		frontier = [(root_id, 0)]
+		known = 0
 		with ThreadPoolExecutor(max_workers=self.workers) as pool:
 			while frontier:
 				child_lists = list(pool.map(lambda node: (node, self.children(node[0])), frontier))
@@ -239,7 +243,15 @@ class RetinaClient:
 						next_frontier.extend((kid, depth + 1) for kid in kids)
 					elif item_id != root_id:
 						leaf_ids.append(item_id)
-				leaves.extend(pool.map(lambda i: _summarize_item(self.item(i)), leaf_ids))
+				known += len(leaf_ids)
+				try:
+					for leaf in pool.map(lambda i: _summarize_item(self.item(i)), leaf_ids):
+						leaves.append(leaf)
+						if on_progress and (len(leaves) % 10 == 0 or len(leaves) == known):
+							on_progress(len(leaves), known)
+				except BaseException:
+					pool.shutdown(wait=False, cancel_futures=True)  # stopped: do not wait for the queued requests
+					raise
 				frontier = next_frontier
 
 		by_status: dict[str, int] = {}

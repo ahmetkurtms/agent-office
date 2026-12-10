@@ -60,6 +60,20 @@
   a { color: var(--pipe); } a.retina { color: var(--retina); }
   .spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--muted); border-top-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; }
   @keyframes spin { to { transform: rotate(360deg); } }
+  /* scan progress */
+  .progress { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; }
+  .progress-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 8px; }
+  .progress-head b { font-size: 14px; }
+  .progress-head button { margin-left: auto; }
+  .progress-track { height: 8px; border-radius: 4px; background: #26313d; overflow: hidden; }
+  .progress-fill { height: 100%; width: 0; background: var(--pipe); border-radius: 4px; transition: width .4s ease; }
+  .progress.done .progress-fill { background: var(--ok); }
+  .progress.stopped .progress-fill { background: var(--warn); }
+  .progress-runs { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
+  .progress-runs li { display: grid; grid-template-columns: 150px minmax(0, 1fr) 90px; gap: 10px; align-items: center; font-size: 12px; }
+  .progress-runs .step { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .progress-runs .mini { height: 4px; border-radius: 2px; background: #26313d; overflow: hidden; }
+  .progress-runs .mini span { display: block; height: 100%; background: var(--pipe); }
 </style>
 </head>
 <body>
@@ -100,6 +114,12 @@
 	</div>
   </div>
   <div id="scanStatus" class="small muted" style="margin-bottom:10px"></div>
+  <section class="progress" id="progress" hidden aria-live="polite">
+    <div class="progress-head"><b id="progressTitle">Scanning…</b><span class="small muted" id="progressTime"></span><button id="cancelScan" type="button">Cancel</button></div>
+    <div class="progress-track" role="progressbar" aria-label="Scan progress" aria-valuemin="0" aria-valuemax="100"><div class="progress-fill" id="progressFill"></div></div>
+    <ul class="progress-runs" id="progressRuns"></ul>
+    <div class="small muted" id="progressHint" style="margin-top:8px">The first scan of a run reads everything once (Allure results, every RETINA test run, the codebase); later scans of the same run come from the cache and take seconds.</div>
+  </section>
   <div class="cards" id="cards"></div>
   <div class="tabs" id="tabs">
 	<button data-f="mapping" class="active">RETINA ↔ Pipeline runs</button>
@@ -170,6 +190,7 @@ async function init() {
 	if (state.config.azdoConfigured) await loadPipelines();
   } catch (e) { showError(e.message); }
   render();
+  resumeScan();
 }
 
 function renderConn() {
@@ -212,22 +233,94 @@ async function clearCreds() {
   } catch (e) { showError(e.message); }
 }
 
+async function post(path, body) {
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
+  if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+  return data;
+}
+
+// The scan runs in the background on the server: start it, then follow it. Finished runs come in as they finish;
+// the job id is kept for this browser tab, so a reload (or coming back to the tab) picks the scan up again.
+const SCAN_KEY = "retinaSync.scan";
 async function scan() {
   const id = $("#pipeline").value;
   if (!id) { showError(state.config && state.config.managed ? "Select a pipeline first (press Find)." : "Select a pipeline first (set the Azure DevOps PAT and press Find)."); return; }
-  showError("");
-  const started = Date.now();
+  showError(""); $("#scanStatus").textContent = "";
   $("#scanBtn").disabled = true;
-  $("#scanStatus").innerHTML = `<span class="spinner"></span> Scanning last ${$("#top").value} runs of <b>${esc($("#pipeline").selectedOptions[0].text)}</b>: timeline → upload logs → Allure artifacts → RETINA test runs…`;
   try {
-	const data = await api(`api/scan?definitionId=${id}&top=${$("#top").value}${$("#refresh").checked ? "&refresh=1" : ""}`);
-	state.runs = data.runs;
-	state.reports = Object.fromEntries(data.runs.map(r => [r.id, r.report]));
-	state.mapping = data.mapping;
-	state.overall = data.overall;
-	$("#scanStatus").textContent = `Scanned ${data.runs.length} runs, found ${data.mapping.length} RETINA test runs in ${((Date.now() - started) / 1000).toFixed(1)}s.`;
-  } catch (e) { showError(e.message); $("#scanStatus").textContent = ""; }
-  finally { $("#scanBtn").disabled = false; render(); }
+    const job = await post("api/scan", { definitionId: +id, top: +$("#top").value, refresh: $("#refresh").checked });
+    Object.assign(state, { runs: [], reports: {}, mapping: [], overall: null, scanFrom: 0, scanJob: job.id });
+    try { sessionStorage.setItem(SCAN_KEY, job.id); } catch {}
+    follow(job);
+  } catch (e) { showError(e.message); $("#scanBtn").disabled = false; }
+}
+function follow(view) {
+  state.scanFrom = view.next ?? state.scanFrom;
+  (view.runs || []).forEach(run => {
+    if (!state.reports[run.id]) state.runs.push(run);
+    state.reports[run.id] = run.report;
+  });
+  state.runs.sort((a, b) => String(b.queueTime || "").localeCompare(String(a.queueTime || "")));
+  state.mapping = view.result ? view.result.mapping : state.runs.flatMap(mappingOf);
+  if (view.result) state.overall = view.result.overall;
+  renderProgress(view); render();
+  if (view.state === "running") { setTimeout(() => poll(view.id), 800); return; }
+  $("#scanBtn").disabled = false;
+  try { sessionStorage.removeItem(SCAN_KEY); } catch {}
+  if (view.state === "failed") showError(view.error || "The scan stopped.");
+}
+async function poll(jobId) {
+  if (state.scanJob !== jobId) return;  // another scan took over
+  try { follow(await api(`api/scan/status?job=${jobId}&from=${state.scanFrom || 0}`)); }
+  catch (e) {
+    $("#scanBtn").disabled = false; $("#progress").hidden = true;
+    try { sessionStorage.removeItem(SCAN_KEY); } catch {}
+    showError(e.message);
+  }
+}
+async function resumeScan() {
+  let id = null; try { id = sessionStorage.getItem(SCAN_KEY); } catch {}
+  if (!id) return;
+  Object.assign(state, { runs: [], reports: {}, mapping: [], overall: null, scanFrom: 0, scanJob: id });
+  $("#scanBtn").disabled = true;
+  poll(id);
+}
+async function cancelScan() {
+  if (!state.scanJob) return;
+  $("#cancelScan").disabled = true;
+  try { await post("api/scan/cancel", { job: state.scanJob }); } catch (e) { showError(e.message); }
+}
+// one run's rows for the RETINA ↔ Pipeline table while the scan is still going (the server sends the same at the end)
+function mappingOf(run) {
+  return ((run.report || {}).categories || []).filter(c => c.retina.rootTestRunItemId != null).map(c => ({
+    retinaRunId: c.retina.rootTestRunItemId, retinaRunName: c.retina.name, retinaUrl: c.retina.url, buildId: run.id,
+    buildNumber: run.buildNumber, buildUrl: run.url, queueTime: run.queueTime, formal: c.formal, category: c.category,
+    expected: c.pipeline.expected, retinaTotal: c.retina.total, delta: c.delta, verdict: c.verdict }));
+}
+function clock(seconds) {
+  const s = Math.max(0, Math.round(seconds)), m = Math.floor(s / 60);
+  return m ? `${m} min ${String(s % 60).padStart(2, "0")} s` : `${s} s`;
+}
+function renderProgress(v) {
+  const box = $("#progress"), running = v.state === "running";
+  box.hidden = false;
+  box.classList.toggle("done", v.state === "done");
+  box.classList.toggle("stopped", v.state === "cancelled" || v.state === "failed");
+  const pct = Math.round((v.fraction || 0) * 100);
+  $("#progressFill").style.width = pct + "%";
+  box.querySelector("[role=progressbar]").setAttribute("aria-valuenow", pct);
+  $("#progressTitle").textContent = running
+    ? (v.total ? `Scanning: ${v.done} of ${v.total} runs done · ${pct}%` : v.message)
+    : v.message;
+  const left = running && v.fraction > .08 ? v.elapsed / v.fraction * (1 - v.fraction) : null;
+  $("#progressTime").textContent = `${clock(v.elapsed)}${left != null ? ` · about ${clock(left)} left` : ""}`;
+  $("#progressRuns").innerHTML = running ? (v.active || []).map(a => `<li>
+    <span><b>${esc(a.buildNumber)}</b></span><span class="step" title="${esc(a.step)}">${esc(a.step)}</span>
+    <span class="mini"><span style="width:${Math.round(a.fraction * 100)}%"></span></span></li>`).join("") : "";
+  $("#progressHint").hidden = !running;
+  $("#cancelScan").hidden = !running; $("#cancelScan").disabled = false;
+  if (!running) $("#scanStatus").textContent = v.result ? `Found ${v.result.mapping.length} RETINA test runs in ${v.done} pipeline runs.` : "";
 }
 
 function renderMapping() {
@@ -525,6 +618,7 @@ $("#tabs").addEventListener("click", e => {
 $("#searchBtn").onclick = loadPipelines;
 $("#filter").addEventListener("keydown", e => { if (e.key === "Enter") loadPipelines(); });
 $("#scanBtn").onclick = scan;
+$("#cancelScan").onclick = cancelScan;
 $("#verdictFilter").onchange = render;
 $("#credBtn").onclick = () => { const c = $("#creds"); c.style.display = c.style.display === "none" ? "block" : "none"; };
 $("#saveCreds").onclick = saveCreds;

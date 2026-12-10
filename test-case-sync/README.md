@@ -39,3 +39,8 @@ The UltraCU side is tested in `vm-dashboard/backend/tests/test_sync_tool.py`.
 - `static/index.html`: API calls are relative (`api/...`) so it works under `/sync/`; in managed mode, credential
   problems link to the Home page.
 - `tests/test_server.py`: the above.
+- Scan in the background with progress: `POST api/scan` starts it, `GET api/scan/status?job=…&from=…` says how far it
+  is (each run's current step, e.g. reading RETINA test runs 240 of 612) and sends the runs finished so far,
+  `POST api/scan/cancel` stops it. The page shows a progress bar, fills the tables as runs finish and picks a running
+  scan up again after a reload. A scan with *ignore cache* reads the codebase once, not once per run.
+  (`server.py`: `ScanJob`, `start_scan`; `clients.py`: `test_run_tree(on_progress=…)`; `tests/test_scan_job.py`.)

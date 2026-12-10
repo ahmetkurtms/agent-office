@@ -17,11 +17,12 @@ import re
 import threading
 import time
 import traceback
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 from urllib.parse import parse_qs, urlparse
 
 from . import report_xlsx, sync_core
@@ -73,6 +74,65 @@ class Settings:
 		}
 
 
+# what an analysis is doing now: (step in words, how far 0..1); it raises Cancelled when the scan was cancelled
+Progress = Callable[[str, float], None]
+
+
+def _no_progress(text: str, fraction: float) -> None:
+	return None
+
+
+class Cancelled(BaseException):
+	"""The scan was cancelled. A BaseException, so that the analysis' own `except Exception` blocks let it through."""
+
+
+class ScanJob:
+	"""One scan running in the background: the runs it covers, what each run in progress is doing, the runs done."""
+
+	KEEP = 4  # finished scans kept for their results
+
+	def __init__(self, definition_id: int, top: int, refresh: bool) -> None:
+		self.id = uuid.uuid4().hex[:12]
+		self.definition_id, self.top, self.refresh = definition_id, top, refresh
+		self.state = "running"  # running, done, cancelled, failed
+		self.message = "Listing the pipeline runs…"
+		self.error: Optional[str] = None
+		self.builds: list[dict[str, Any]] = []
+		self.active: dict[int, dict[str, Any]] = {}  # build id -> {buildId, buildNumber, queueTime, step, fraction}
+		self.runs: list[dict[str, Any]] = []  # analyzed runs, in the order they finished
+		self.result: Optional[dict[str, Any]] = None  # mapping and overall, once done
+		self.cancelled = False
+		self.started, self.finished = time.time(), None
+		self.lock = threading.Lock()
+
+	def step(self, build_id: int, text: str, fraction: float) -> None:
+		if self.cancelled:
+			raise Cancelled()
+		with self.lock:
+			entry = self.active.get(build_id)
+			if entry is not None:
+				entry["step"], entry["fraction"] = text, max(entry["fraction"], min(1.0, fraction))
+
+	def view(self, since: int = 0) -> dict[str, Any]:
+		"""The scan for the page: progress, and the runs finished from position `since` on (each is sent once)."""
+		with self.lock:
+			done, active = len(self.runs), [dict(a) for a in self.active.values()]
+			total = len(self.builds)
+			fraction = 1.0 if self.state != "running" else ((done + sum(a["fraction"] for a in active)) / total if total else 0.0)
+			return {
+				"id": self.id, "state": self.state, "message": self.message, "error": self.error,
+				"total": total, "done": done, "fraction": round(min(1.0, fraction), 4),
+				"elapsed": round((self.finished or time.time()) - self.started, 1),
+				"active": sorted(active, key=lambda a: a.get("queueTime") or "", reverse=True),
+				"runs": self.runs[since:], "next": done, "result": self.result,
+			}
+
+
+def _error_report(build_id: int, exc: BaseException) -> dict[str, Any]:
+	return {"buildId": build_id, "error": str(exc), "categories": [], "formal": None,
+			"summary": {"status": "ISSUES", "verdicts": {}, "categories": 0, "expectedTotal": 0, "retinaTotal": 0}}
+
+
 class SyncService:
 	def __init__(self, settings: Settings):
 		self.settings = settings
@@ -81,6 +141,8 @@ class SyncService:
 		self._codebase: Optional[tuple[float, list[dict[str, Any]]]] = None
 		self._codebase_error: Optional[str] = None
 		self._codebase_lock = threading.Lock()
+		self._jobs: dict[str, ScanJob] = {}
+		self._jobs_lock = threading.Lock()
 		self.configure()
 
 	def configure(self, azdo_pat: str = "", retina_user: str = "", retina_password: str = "", retina_token: str = "", retina_api: str = "", cf_access_token: str = "") -> None:
@@ -142,19 +204,25 @@ class SyncService:
 		self.retina = RetinaClient(settings.retina_api, settings.retina_auth, settings.ca_bundle, cf_access_token=settings.cf_access_token) if settings.retina_auth else None
 
 	def scan(self, definition_id: int, top: int, refresh: bool) -> dict[str, Any]:
-		"""Analyze the latest runs and map every RETINA root test run to its pipeline run."""
+		"""Analyze the latest runs and map every RETINA root test run to its pipeline run (in one request; the page
+		uses start_scan instead, which shows its progress)."""
 		builds = self._require_azdo().list_builds(definition_id, top)
+		if refresh and builds:
+			self.codebase_cases(refresh=True)  # once for the scan, not once per run
 
 		def one(build: dict[str, Any]) -> dict[str, Any]:
 			try:
-				return {**build, "report": self.analyze(build["id"], refresh=refresh)}
+				return {**build, "report": self.analyze(build["id"], refresh=refresh, refresh_codebase=False)}
 			except Exception as exc:  # noqa: BLE001 - shown per run in the UI
-				return {**build, "report": {"buildId": build["id"], "error": str(exc), "categories": [], "formal": None,
-											"summary": {"status": "ISSUES", "verdicts": {}, "categories": 0, "expectedTotal": 0, "retinaTotal": 0}}}
+				return {**build, "report": _error_report(build["id"], exc)}
 
 		with ThreadPoolExecutor(max_workers=3) as pool:
 			runs = list(pool.map(one, builds))
+		return {"runs": runs, **self._scan_summary(runs)}
 
+	def _scan_summary(self, runs: list[dict[str, Any]]) -> dict[str, Any]:
+		"""Every RETINA root test run with its pipeline run (newest run first), and the totals of each category's latest run."""
+		runs = sorted(runs, key=lambda r: r.get("queueTime") or "", reverse=True)  # a background scan finishes them in any order
 		mapping = [
 			{
 				"retinaRunId": c["retina"]["rootTestRunItemId"],
@@ -187,7 +255,71 @@ class SyncService:
 			"retina": sum(c["retina"].get("total") or 0 for c in latest.values()),
 			"categories": len(latest),
 		}
-		return {"runs": runs, "mapping": mapping, "overall": overall}
+		return {"mapping": mapping, "overall": overall}
+
+	# ---- the scan in the background, with its progress
+
+	def start_scan(self, definition_id: int, top: int, refresh: bool) -> ScanJob:
+		"""Starts a scan in the background (a scan still running is cancelled: one at a time) and returns it."""
+		self._require_azdo()  # a missing PAT is answered at once, not inside the job
+		job = ScanJob(definition_id, top, refresh)
+		with self._jobs_lock:
+			for old in self._jobs.values():
+				old.cancelled = True
+			self._jobs[job.id] = job
+			for old_id in list(self._jobs)[:-ScanJob.KEEP]:
+				del self._jobs[old_id]
+		threading.Thread(target=self._run_scan, args=(job,), name=f"scan-{job.id}", daemon=True).start()
+		return job
+
+	def job(self, job_id: str) -> Optional[ScanJob]:
+		with self._jobs_lock:
+			return self._jobs.get(job_id)
+
+	def _run_scan(self, job: ScanJob) -> None:
+		try:
+			builds = self._require_azdo().list_builds(job.definition_id, job.top)
+			with job.lock:
+				job.builds = builds
+				job.message = f"Analyzing {len(builds)} run{'s' if len(builds) != 1 else ''}…" if builds else "No runs found for this pipeline."
+			if job.refresh and builds:
+				with job.lock:
+					job.message = "Reading the codebase (once per scan)…"
+				self.codebase_cases(refresh=True)
+
+			def one(build: dict[str, Any]) -> None:
+				if job.cancelled:
+					return
+				with job.lock:
+					job.active[build["id"]] = {"buildId": build["id"], "buildNumber": build.get("buildNumber"),
+											   "queueTime": build.get("queueTime"), "step": "Starting…", "fraction": 0.0}
+				run: Optional[dict[str, Any]]
+				try:
+					report = self.analyze(build["id"], refresh=job.refresh, refresh_codebase=False,
+										  progress=lambda text, fraction: job.step(build["id"], text, fraction))
+					run = {**build, "report": report}
+				except Cancelled:
+					run = None
+				except Exception as exc:  # noqa: BLE001 - shown per run in the UI
+					run = {**build, "report": _error_report(build["id"], exc)}
+				with job.lock:
+					job.active.pop(build["id"], None)
+					if run is not None:
+						job.runs.append(run)
+
+			with ThreadPoolExecutor(max_workers=3) as pool:
+				list(pool.map(one, builds))
+			summary = self._scan_summary(job.runs)
+			with job.lock:
+				job.result = summary
+				job.state = "cancelled" if job.cancelled else "done"
+				job.message = (f"Cancelled after {len(job.runs)} of {len(job.builds)} runs." if job.cancelled
+							   else f"Analyzed {len(job.runs)} run{'s' if len(job.runs) != 1 else ''}.")
+		except Exception as exc:  # noqa: BLE001 - shown to the user
+			with job.lock:
+				job.state, job.error, job.message = "failed", str(exc), "The scan stopped."
+		finally:
+			job.finished = time.time()
 
 	def _require_azdo(self) -> AzureDevOpsClient:
 		if not self.azdo:
@@ -205,9 +337,12 @@ class SyncService:
 			build["cachedFormal"] = cached.get("formal") if cached else None
 		return builds
 
-	def analyze(self, build_id: int, refresh: bool = False) -> dict[str, Any]:
-		report = self._analyze_cached(build_id, refresh)
-		cases = self.codebase_cases(refresh)
+	def analyze(self, build_id: int, refresh: bool = False, progress: Progress = _no_progress,
+				refresh_codebase: Optional[bool] = None) -> dict[str, Any]:
+		"""refresh_codebase: read the codebase again (default: when refresh); a scan reads it once for all its runs."""
+		report = self._analyze_cached(build_id, refresh, progress)
+		progress("Comparing with the codebase" + ("" if self._codebase else " (read once, takes a while)"), .9)
+		cases = self.codebase_cases(refresh if refresh_codebase is None else refresh_codebase)
 		s = self.settings
 		source = f"{s.code_repo}@{s.code_branch}{s.code_path}"
 		for c in report.get("categories", []):
@@ -257,21 +392,34 @@ class SyncService:
 				self._codebase_error = f"Codebase read failed ({s.code_repo}@{s.code_branch}): {exc}"
 			return self._codebase[1] if self._codebase else None
 
-	def _analyze_cached(self, build_id: int, refresh: bool) -> dict[str, Any]:
+	def _analyze_cached(self, build_id: int, refresh: bool, progress: Progress = _no_progress) -> dict[str, Any]:
 		with self._lock_for(build_id):
 			if not refresh:
 				cached = self._read_cache(build_id)
 				if cached:
+					progress("Analyzed before: from the cache", .85)
 					return cached
-			report = self._analyze(build_id)
+			report = self._analyze(build_id, progress)
 			if report["cacheable"]:
 				self._write_cache(build_id, report)
 			return report
 
-	def _analyze(self, build_id: int) -> dict[str, Any]:
+	def _analyze(self, build_id: int, progress: Progress = _no_progress) -> dict[str, Any]:
 		azdo = self._require_azdo()
+		progress("Reading the run's timeline", .03)
 		records = azdo.timeline(build_id)
 		per_category = sync_core.parse_timeline(records)
+		# the categories are analyzed side by side: the run is as far as their average
+		shares: dict[str, float] = {}
+		shares_lock = threading.Lock()
+
+		def category_progress(category: str) -> Callable[[float, str], None]:
+			def report(fraction: float, text: str) -> None:
+				with shares_lock:
+					shares[category] = max(shares.get(category, 0.0), fraction)
+					mean = sum(shares.values()) / max(1, len(per_category))
+				progress(f"{category}: {text}", .08 + .77 * mean)
+			return report
 		import_running = any(
 			r.get("type") == "Task" and r.get("state") != "completed" and str(r.get("name", "")).endswith(sync_core.UPLOAD_SUFFIX)
 			for r in records
@@ -279,7 +427,7 @@ class SyncService:
 
 		def one(item: tuple[str, dict[str, Any]]) -> dict[str, Any]:
 			category, cat_records = item
-			return self._analyze_category(build_id, category, cat_records)
+			return self._analyze_category(build_id, category, cat_records, category_progress(category))
 
 		with ThreadPoolExecutor(max_workers=4) as pool:
 			categories = list(pool.map(one, sorted(per_category.items())))
@@ -288,6 +436,7 @@ class SyncService:
 		formal = None if not categories else (formal_flags.pop() if len(formal_flags) == 1 else "mixed")
 		retina_errors = any(c["verdict"] == sync_core.VERDICT_RETINA_ERROR for c in categories)
 		ado_tests = None
+		progress("Reading the Azure DevOps Tests tab", .86)
 		try:
 			runs = azdo.test_runs(build_id)
 			ado_tests = {
@@ -315,9 +464,11 @@ class SyncService:
 			"cacheVersion": CACHE_VERSION,
 		}
 
-	def _analyze_category(self, build_id: int, category: str, records: dict[str, Any]) -> dict[str, Any]:
+	def _analyze_category(self, build_id: int, category: str, records: dict[str, Any],
+						  progress: Callable[[float, str], None] = lambda fraction, text: None) -> dict[str, Any]:
 		azdo = self._require_azdo()
 		upload_log = cleanup_log = None
+		progress(.05, "reading the upload log")
 		if (records.get("upload") or {}).get("logId"):
 			upload_log = sync_core.parse_upload_log(azdo.log_text(build_id, records["upload"]["logId"]))
 		cleanup_record = records.get("cleanup") or {}
@@ -327,6 +478,7 @@ class SyncService:
 
 		artifact = None
 		notes: list[str] = []
+		progress(.15, "downloading the Allure results")
 		try:
 			data = azdo.artifact_zip(build_id, f"Allure_{category}")
 			if data is not None:
@@ -341,8 +493,10 @@ class SyncService:
 			if not self.retina:
 				retina_error = "RETINA credentials not set (RETINA_USERNAME/RETINA_PASSWORD or CB_AUTH_TOKEN)."
 			else:
+				progress(.35, "reading the RETINA test runs")
 				try:
-					retina = self.retina.test_run_tree(root_id)
+					retina = self.retina.test_run_tree(root_id, on_progress=lambda read, known: progress(
+						.35 + .6 * read / max(1, known), f"reading the RETINA test runs ({read} of {known})"))
 				except Exception as exc:  # noqa: BLE001 - shown to the user
 					retina_error = f"RETINA read failed: {exc}"
 
@@ -412,6 +566,8 @@ def dispatch(service: SyncService, settings: Settings, method: str, raw_path: st
 def _post(service: SyncService, settings: Settings, path: str, content_type: str, body: bytes) -> Reply:
 	if not (content_type or "").startswith("application/json"):
 		return _reply({"error": "Content-Type must be application/json"}, HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
+	if path in ("/api/scan", "/api/scan/cancel"):
+		return _post_scan(service, path, body)
 	if path not in ("/api/credentials", "/api/credentials/clear"):
 		return _reply({"error": "Not found"}, HTTPStatus.NOT_FOUND)
 	if settings.managed:
@@ -434,6 +590,24 @@ def _post(service: SyncService, settings: Settings, path: str, content_type: str
 		return _reply({"error": f"Bad request: {exc}"}, HTTPStatus.BAD_REQUEST)
 
 
+def _post_scan(service: SyncService, path: str, body: bytes) -> Reply:
+	"""POST /api/scan {definitionId, top, refresh}: starts a scan; POST /api/scan/cancel {job}: stops it."""
+	try:
+		data = json.loads(body or b"{}")
+		if path == "/api/scan":
+			job = service.start_scan(int(data["definitionId"]), max(1, min(int(data.get("top", 20)), 100)), bool(data.get("refresh")))
+			return _reply(job.view())
+		job = service.job(str(data.get("job", "")))
+		if job is None:
+			return _reply({"error": "This scan is no longer known (the app was restarted?)."}, HTTPStatus.NOT_FOUND)
+		job.cancelled = True
+		return _reply(job.view(len(job.runs)))
+	except ClientError as exc:
+		return _reply({"error": str(exc)}, HTTPStatus.BAD_GATEWAY)
+	except (KeyError, ValueError, TypeError, AttributeError) as exc:
+		return _reply({"error": f"Bad request: {exc}"}, HTTPStatus.BAD_REQUEST)
+
+
 def _get_route(service: SyncService, settings: Settings, path: str, query: dict[str, str]) -> Reply:
 	if path in ("/", "/index.html"):
 		return Reply(200, (STATIC_DIR / "index.html").read_bytes(), "text/html; charset=utf-8")
@@ -447,6 +621,11 @@ def _get_route(service: SyncService, settings: Settings, path: str, query: dict[
 		return _reply(service.runs(int(query["definitionId"]), min(int(query.get("top", 20)), 100)))
 	if path == "/api/scan":
 		return _reply(service.scan(int(query["definitionId"]), min(int(query.get("top", 20)), 100), query.get("refresh") == "1"))
+	if path == "/api/scan/status":
+		job = service.job(query.get("job", ""))
+		if job is None:
+			return _reply({"error": "This scan is no longer known (the app was restarted?)."}, HTTPStatus.NOT_FOUND)
+		return _reply(job.view(max(0, int(query.get("from", 0)))))
 	if match := re.fullmatch(r"/api/runs/(\d+)/timeline", path):
 		pattern = re.compile(query.get("match", "retina|allure|import|gate"), re.I)
 		records = service._require_azdo().timeline(int(match.group(1)))
