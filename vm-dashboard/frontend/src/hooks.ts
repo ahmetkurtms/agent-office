@@ -22,14 +22,30 @@ export function usePersistent<T>(key: string, initial: T): [T, (v: T) => void] {
 
 export type Theme = "system" | "light" | "dark";
 
-/** Light / dark / follow the OS; applied as data-theme on <html>. */
-export function useTheme(): [Theme, (t: Theme) => void] {
-  const [theme, setTheme] = usePersistent<Theme>("theme", "system");
+/** Light / dark / follow the OS; applied as data-theme on <html>. It is chosen for every tool at once in UltraCU's
+ *  Settings › Appearance (same "theme" key); a change made there reaches this frame as a storage event. */
+export function useTheme(): Theme {
+  const read = (): Theme => {
+    try {
+      const t = JSON.parse(localStorage.getItem("theme") ?? "null");
+      return t === "light" || t === "dark" ? t : "system";
+    } catch {
+      return "system";
+    }
+  };
+  const [theme, setTheme] = useState<Theme>(read);
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === "theme" || e.key === null) setTheme(read());
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
   useEffect(() => {
     if (theme === "system") document.documentElement.removeAttribute("data-theme");
     else document.documentElement.setAttribute("data-theme", theme);
   }, [theme]);
-  return [theme, setTheme];
+  return theme;
 }
 
 /** The dashboard runs in a tab of the UltraCU Home (a frame): that tab bar already names it, so the dashboard's own

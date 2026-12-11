@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<!-- same theme choice as the VM Dashboard (its Settings page stores it under "theme") -->
+<!-- the theme chosen under Settings › Appearance (stored as "theme"; every tool reads the same) -->
 <script>try{var t=JSON.parse(localStorage.getItem("theme"));if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect x='1' y='1' width='6' height='6' rx='1.5' fill='%232f6fbf'/><rect x='9' y='1' width='6' height='6' rx='1.5' fill='%2393b4e0'/><rect x='1' y='9' width='6' height='6' rx='1.5' fill='%2393b4e0'/><rect x='9' y='9' width='6' height='6' rx='1.5' fill='%232f6fbf'/></svg>">
 <link rel="stylesheet" href="/home.css">
@@ -19,7 +19,7 @@
     <a class="tab" href="#sync" data-tab="sync">Test Case Sync</a>
     <a class="tab" href="#office" data-tab="office">Agent Office</a>
   </nav>
-  <a class="tab tab-connections" href="#connections" data-tab="connections" aria-label="Connections: tool accounts and AI models">Connections</a>
+  <a class="tab tab-connections" href="#settings" data-tab="connections" aria-label="Settings: appearance, tool accounts and AI models">Settings</a>
 </header>
 
 <main id="panel-home" class="panel" data-panel="home">
@@ -28,7 +28,7 @@
     <section id="setup" class="setup" aria-label="Setup" hidden></section>
     <section class="intro" data-main>
       <h1>Team tools</h1>
-      <p>Every tool has its own tab. Your accounts are connected once, under <a class="inline-link" href="#connections">Connections</a>: each tool uses them from there, and opens once its connections work.</p>
+      <p>Every tool has its own tab. Your accounts are connected once, under <a class="inline-link" href="#settings">Settings</a>: each tool uses them from there, and opens once its connections work.</p>
     </section>
     <div id="setup-banner" class="setup-banner" data-main hidden></div>
 
@@ -57,12 +57,22 @@
     </section>
   </div>
 </main>
-<!-- Connections: every tool's accounts and the Agent Office's models (the first time, the guide on Home asks for them one by one) -->
-<main id="panel-connections" class="panel" data-panel="connections" data-title="Connections" hidden>
+<!-- Settings (#settings; #connections, its earlier name, still works): the look of every tab, every tool's accounts and
+     the Agent Office's models (the first time, the guide on Home asks for the accounts one by one) -->
+<main id="panel-connections" class="panel" data-panel="connections" data-title="Settings" hidden>
   <div class="page">
     <section class="intro">
-      <h1>Connections</h1>
-      <p>Your accounts and AI models, saved on this computer only and used from here by every tool.</p>
+      <h1>Settings</h1>
+      <p>How every tab looks, and your accounts and AI models: saved on this computer only and used from here by every tool.</p>
+    </section>
+
+    <section aria-labelledby="look-title">
+      <div class="section-head">
+        <h2 id="look-title">Appearance</h2>
+        <span class="muted">For every tab at once: Home, VM Dashboard, Test Case Sync</span>
+      </div>
+      <div class="theme-options" id="theme-options" role="radiogroup" aria-labelledby="look-title"></div>
+      <p class="muted note theme-note">The Agent Office keeps its own light look: its 3D office has no dark version.</p>
     </section>
 
     <section aria-labelledby="conn-title">

@@ -1,14 +1,7 @@
-import { Check, Monitor, Moon, Sun } from "lucide-react";
+import { Check, Palette } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
-import type { Theme } from "../hooks";
 import type { EditableSettings, SettingsView } from "../types";
-
-const THEMES: { value: Theme; label: string; hint: string; Icon: typeof Sun }[] = [
-  { value: "light", label: "Light", hint: "Light background, dark text", Icon: Sun },
-  { value: "dark", label: "Dark", hint: "Dark background, light text", Icon: Moon },
-  { value: "system", label: "Follow system", hint: "Matches your Windows / OS setting", Icon: Monitor },
-];
 
 type NumberKey = Exclude<keyof EditableSettings, "exclude_namespaces" | "critical_namespaces" | "display_names" | "allow_deleting_evicted_pods">;
 
@@ -46,12 +39,10 @@ function Choice({ value, options, format, onChange, label }: { value: number; op
 const sameList = (a: string[], b: string[]) => a.length === b.length && [...a].sort().join("\n") === [...b].sort().join("\n");
 
 interface Props {
-  theme: Theme;
-  setTheme: (t: Theme) => void;
   onSaved: () => void;
 }
 
-export function SettingsPage({ theme, setTheme, onSaved }: Props) {
+export function SettingsPage({ onSaved }: Props) {
   const [view, setView] = useState<SettingsView | null>(null);
   const [draft, setDraft] = useState<EditableSettings | null>(null);
   const [names, setNames] = useState<Record<string, string>>({});
@@ -106,24 +97,10 @@ export function SettingsPage({ theme, setTheme, onSaved }: Props) {
     <>
       <h1 className="page-heading">Settings</h1>
 
-      <section className="panel">
-        <h2 className="panel-title">Theme</h2>
-        <p className="muted settings-hint">Saved in this browser.</p>
-        <div className="theme-options" role="radiogroup" aria-label="Theme">
-          {THEMES.map(({ value, label, hint, Icon }) => (
-            <button key={value} type="button" role="radio" aria-checked={theme === value} className={`theme-option ${theme === value ? "selected" : ""}`} onClick={() => setTheme(value)}>
-              <span className={`theme-preview preview-${value}`} aria-hidden>
-                <Icon size={26} />
-              </span>
-              <span className="theme-text">
-                <strong>{label}</strong>
-                <span className="muted">{hint}</span>
-              </span>
-              {theme === value && <Check size={20} className="theme-check" aria-hidden />}
-            </button>
-          ))}
-        </div>
-      </section>
+      {/* the theme is chosen for every tool at once, in UltraCU's Settings (top right) */}
+      <p className="muted theme-moved">
+        <Palette size={16} aria-hidden /> Light, dark or the system's theme is set for every tool at once, under <strong>Settings › Appearance</strong> at the top right of UltraCU.
+      </p>
 
       {error && <div className="error-box">{error}</div>}
       {!view || !draft ? (

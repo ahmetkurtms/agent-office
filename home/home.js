@@ -26,9 +26,10 @@
   /* ---------- addresses: #<tab>, and for the VM Dashboard #vm/<its page> (its own #/<page>, e.g. #vm/vm/<cluster>/<node>) ---------- */
   // /vm/ and /sync/ opened on their own come here too, at the same page; old dashboard links (/#/vm/...) as well
   if (location.hash.startsWith('#/')) history.replaceState(null, '', '#vm' + (location.hash.length > 2 ? location.hash.slice(1) : ''));
+  const ALIAS = { settings:'connections' }; // #settings is the Settings tab (its panel was first called Connections)
   const route = () => {
-    const h = location.hash.slice(1), i = h.indexOf('/');
-    return { tab:i < 0 ? h : h.slice(0, i), page:i < 0 ? '' : h.slice(i) }; // page: "/vm/x/y", the VM Dashboard's "#/vm/x/y"
+    const h = location.hash.slice(1), i = h.indexOf('/'), tab = i < 0 ? h : h.slice(0, i);
+    return { tab:ALIAS[tab] || tab, page:i < 0 ? '' : h.slice(i) }; // page: "/vm/x/y", the VM Dashboard's "#/vm/x/y"
   };
   const vmHash = page => '#' + (page || '/');
 
@@ -119,13 +120,42 @@
     $('locked-go').onclick = () => { wantStep = first && first.id; };
   }
 
-  // the VM Dashboard's theme choice applies here too, also when changed in its tab
-  addEventListener('storage', e => {
-    if (e.key !== 'theme') return;
-    let t = null; try { t = JSON.parse(e.newValue); } catch {}
+  /* ---------- appearance: one theme for every tab (Settings › Appearance) ---------- */
+  // Stored as the VM Dashboard always stored it ("theme": "system" | "light" | "dark", as JSON), so every tool reads the
+  // same value when it opens; the tools already open in their frames hear the change (a storage event) and switch at once.
+  const THEMES = [
+    ['system', 'Follow system', 'Matches your Windows setting'],
+    ['light', 'Light', 'Light background, dark text'],
+    ['dark', 'Dark', 'Dark background, light text'],
+  ];
+  const THEME_ICON = {
+    system:'<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>',
+    light:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
+    dark:'<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+  };
+  const readTheme = () => { try { const t = JSON.parse(localStorage.getItem('theme')); return t === 'light' || t === 'dark' ? t : 'system'; } catch { return 'system'; } };
+  function applyTheme(t) {
     if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
     else document.documentElement.removeAttribute('data-theme');
-  });
+  }
+  function setTheme(t) {
+    try { localStorage.setItem('theme', JSON.stringify(t)); } catch {} // the frames are told by the storage event
+    applyTheme(t); renderThemes();
+  }
+  function renderThemes() {
+    const now = readTheme();
+    $('theme-options').replaceChildren(...THEMES.map(([id, name, hint]) => {
+      const b = el('button', { type:'button', className:'theme-option' + (id === now ? ' selected' : ''), role:'radio' }, '');
+      b.setAttribute('aria-checked', String(id === now));
+      b.innerHTML = `<span class="theme-preview preview-${id}" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${THEME_ICON[id]}</svg></span>`;
+      b.append(el('span', { className:'theme-text' }, el('strong', {}, name), el('span', { className:'muted' }, hint)));
+      b.onclick = () => setTheme(id);
+      return b;
+    }));
+  }
+  // chosen in another window of the app: follow it here too
+  addEventListener('storage', e => { if (e.key === 'theme') { applyTheme(readTheme()); renderThemes(); } });
+  renderThemes();
 
   /* ---------- tool summaries ---------- */
   const ago = iso => {
@@ -182,7 +212,7 @@
       const models = !ai ? null
         : ai.copilot.ready ? el('span', { className:'dot', style:'--c:var(--healthy)' }, 'Models: Copilot' + (keys ? ' + ' + keys + ' API key' + (keys > 1 ? 's' : '') : ''))
         : keys ? el('span', { className:'dot', style:'--c:var(--healthy)' }, 'Models: ' + keys + ' API key' + (keys > 1 ? 's' : ''))
-        : el('span', { className:'dot', style:'--c:var(--warning)' }, 'Connect a model under Connections');
+        : el('span', { className:'dot', style:'--c:var(--warning)' }, 'Connect a model under Settings');
       box.replaceChildren(el('span', {}, agents.length + ' agents in ' + rooms.size + ' rooms'), models, el('span', { className:'muted' }, 'demo data'));
     } catch {
       box.replaceChildren(el('span', { className:'muted' }, 'Not available'));
@@ -559,7 +589,7 @@
         ['Easiest: click ', b('Sign in with GitHub'), '. Your browser opens GitHub, and you type the one-time code shown here.'],
         ['That needs the GitHub CLI, installed once with ', code('winget install --id GitHub.cli'), '. Reload this page afterwards.'],
         ['Or create a ', ext('https://github.com/settings/personal-access-tokens/new', 'fine-grained personal access token'), ' with ', b('Permissions › Account › Copilot Requests'), ', and paste it here. Classic ', code('ghp_'), ' tokens do not work with Copilot.'],
-        ['No Copilot licence? Add an Anthropic, Google or OpenAI API key later, under Connections › AI models.'],
+        ['No Copilot licence? Add an Anthropic, Google or OpenAI API key later, under Settings › AI models.'],
       ],
       card:githubCard },
   ];
@@ -627,8 +657,8 @@
       body = el('div', { className:'setup-guide setup-end' },
         el('h2', {}, left.length ? 'Almost there' : 'You\'re all set'),
         el('p', { className:'setup-why' }, left.length
-          ? 'Still to connect: ' + left.map(s => s.name).join(' and ') + '. The tools that need ' + (left.length > 1 ? 'them' : 'it') + ' stay locked until then; you can come back here any time from Home or the Connections tab.'
-          : 'Everything is saved on this computer. To change something later, or when a token expires, go to the Connections tab.'),
+          ? 'Still to connect: ' + left.map(s => s.name).join(' and ') + '. The tools that need ' + (left.length > 1 ? 'them' : 'it') + ' stay locked until then; you can come back here any time from Home or Settings (top right).'
+          : 'Everything is saved on this computer. To change something later, or when a token expires, go to Settings (top right).'),
         el('ul', { className:'setup-list' }, ...rows),
         el('div', { className:'setup-tools' }, tool('vm', 'VM Dashboard'), tool('sync', 'Test Case Sync'), el('a', { className:'btn', href:'#office' }, 'Open Agent Office →')));
       const back = el('button', { className:'btn', type:'button', onclick:() => goStep(STEPS.length - 1) }, '← Back');

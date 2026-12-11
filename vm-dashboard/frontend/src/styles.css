@@ -540,20 +540,7 @@ button.chip:hover { background: var(--surface-hover); }
 
 /* ---------- settings ---------- */
 .page-heading { font-size: 20px; font-weight: 600; }
-.theme-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 16px; }
-.theme-option {
-  position: relative; display: flex; align-items: center; gap: 16px; padding: 18px 20px; text-align: left; cursor: pointer;
-  border-radius: 12px; border: 1.5px solid var(--hairline-strong); background: var(--surface);
-}
-.theme-option:hover { background: var(--surface-hover); }
-.theme-option.selected { border-color: var(--accent); background: var(--accent-soft); }
-.theme-preview { display: grid; place-items: center; flex: none; width: 56px; height: 56px; border-radius: 10px; border: 1px solid var(--hairline-strong); }
-.preview-light { background: #ffffff; color: #1f2937; }
-.preview-dark { background: #1c1f23; color: #e6e8eb; }
-.preview-system { background: linear-gradient(135deg, #ffffff 50%, #1c1f23 50%); color: var(--accent); }
-.theme-text { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
-.theme-text strong { font-size: 14px; font-weight: 600; }
-.theme-check { position: absolute; top: 12px; right: 12px; color: var(--accent); }
+.theme-moved { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; } /* where the theme is set now */
 .settings-facts { font-size: 13px; margin-top: 12px; }
 .settings-hint { margin: 4px 0 16px; font-size: 14px; }
 .setting-rows { display: flex; flex-direction: column; margin-top: 6px; }

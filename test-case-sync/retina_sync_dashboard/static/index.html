@@ -7,7 +7,7 @@
 <script>if (window.top === window.self && location.pathname.indexOf("/sync/") === 0) location.replace("/#sync");</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<!-- the theme chosen in UltraCU (VM Dashboard settings), else the system's -->
+<!-- the theme chosen in UltraCU's Settings › Appearance, else the system's -->
 <script>try{var t=JSON.parse(localStorage.getItem("theme"));if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
 <style>
 /* The UI language of UltraCU's VM Dashboard (vm-dashboard/frontend/src/styles.css): the same tokens, type, buttons,
@@ -863,7 +863,7 @@ $("#credBtn").onclick = () => { $("#creds").hidden = !$("#creds").hidden; };
 $("#saveCreds").onclick = saveCreds;
 $("#testCreds").onclick = testCreds;
 $("#clearCreds").onclick = clearCreds;
-// the theme picked in UltraCU's other tabs applies here too
+// the theme chosen in UltraCU's Settings › Appearance reaches this frame as a storage event: switch at once
 addEventListener("storage", e => {
   if (e.key !== "theme") return;
   let t = null; try { t = JSON.parse(e.newValue); } catch {}
