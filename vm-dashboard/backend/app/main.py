@@ -17,7 +17,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 
-from .config import (DATA_DIR, FRONTEND_DIST, HOME_DIR, OFFICE_DIR, Settings, config_file_path, load_settings,
+from .config import (DATA_DIR, FRONTEND_DIST, HOME_DIR, OFFICE_DIR, UI_DIR, Settings, config_file_path, load_settings,
                      save_config_values)
 from .credentials import FILE_NAME as CREDENTIALS_FILE, NAMES as SERVICE_NAMES, CredentialIn, Credentials, Service
 from .kubeconfigs import (MAX_BYTES, KubeconfigCheck, forget_names, forget_source, inspect_kubeconfig, load_names,
@@ -103,7 +103,7 @@ LOCKED_PAGE = """<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><title>{title}</title>
 <script>if (window.top === window.self) location.replace("/#{tab}" + ("{tab}" === "vm" && location.hash.length > 2 && location.hash.indexOf("#/") === 0 ? location.hash.slice(1) : ""));</script>
 <style>body{{font:15px/1.5 "Segoe UI",system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;margin:0}}
-main{{max-width:520px;padding:24px}} a{{color:#2f6fbf;font-weight:600}}</style></head>
+main{{max-width:520px;padding:24px}} a{{color:#1d48c6;font-weight:600}}</style></head>
 <body><main><h1>{title} needs its connections</h1><ul>{items}</ul>
 <p><a href="/#home" target="_top">Connect them on the Home page</a>: they are saved on this computer and used by every tool.</p>
 </main></body></html>"""
@@ -852,6 +852,14 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
                                         request.headers.get("content-type", ""), body)
         return Response(reply.body, status_code=reply.status, media_type=reply.content_type,
                         headers={"Cache-Control": "no-store", **reply.headers})
+
+    @app.get("/ui/{path:path}", include_in_schema=False)
+    def shared_ui(path: str):
+        """The shared UltraCU tokens (ui/tokens.css), linked by Home, Test Case Sync and the Agent Office."""
+        file = file_in(UI_DIR, path)
+        if not file:
+            raise HTTPException(404)
+        return FileResponse(file, headers=REVALIDATE)
 
     @app.get("/office", include_in_schema=False)
     def office_root():

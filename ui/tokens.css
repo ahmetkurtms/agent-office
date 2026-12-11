@@ -1,0 +1,94 @@
+/* UltraCU design tokens: the one source of colours, type, radii and shadows for Home, the VM Dashboard,
+   Test Case Sync and the Agent Office. The tools link it (/ui/tokens.css) or bundle it (the VM Dashboard),
+   and never redeclare these values. Light by default; dark when the computer asks for it, unless a theme is
+   chosen under Settings › Appearance (data-theme="light" | "dark" on <html>). */
+:root {
+  color-scheme: light;
+  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
+
+  /* warm stone neutrals */
+  --bg: #f4f3f0;
+  --surface: #ffffff;
+  --surface-2: #f8f7f4;
+  --surface-hover: #efeeea;
+  --ink: #1a1916;
+  --ink-2: #4a4741;
+  --ink-3: #64615a;
+  --hairline: #e6e4df;
+  --hairline-strong: #d2cfc8;
+  --track: #e9e7e2;
+
+  /* one accent: cobalt */
+  --accent: #1d48c6;
+  --accent-ink: #1a3fae;
+  --accent-soft: #e6ecfb;
+  --on-accent: #ffffff;
+
+  /* the app bar: graphite in both themes */
+  --chrome: #1a1916;
+  --chrome-ink: #f1efea;
+  --chrome-ink-2: #b9b5ad;
+  --chrome-ink-3: #9a968e;
+  --chrome-line: #34322e;
+  --chrome-accent: #7b9af0;
+
+  --shadow: none;
+  --shadow-lg: 0 12px 32px rgba(26, 25, 22, 0.16);
+  --radius: 10px;     /* panels, cards, tables */
+  --radius-sm: 7px;   /* buttons, inputs, tiles, messages */
+
+  /* status fills (icons, dots, bars), always with a word */
+  --healthy: #16a34a;
+  --warning: #e9a516;
+  --unhealthy: #dc3c3d;
+  --unreachable: #64748b;
+  --evicted: #8b5cf6;
+  --pending: #b4b1aa;
+  /* status as text */
+  --healthy-ink: #147a3a;
+  --warning-ink: #855600;
+  --unhealthy-ink: #b42324;
+  --unreachable-ink: #475569;
+  --evicted-ink: #6337c9;
+  --pending-ink: #615e57;
+
+  /* Test Case Sync's three sources */
+  --src-code: #965c06;
+  --src-pipe: var(--accent-ink);
+  --src-retina: #b4236b;
+
+  /* live activity (a working agent, a scan running) and the Agent Office's teams */
+  --live: #ff7a59;
+  --live-ink: #b04527;
+  --live-soft: #ffece6;
+  --team-dev: #4f7cc0;
+  --team-test: #3f9a78;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #141413; --surface: #1c1b19; --surface-2: #232220; --surface-hover: #2a2926;
+    --ink: #f1efea; --ink-2: #bdb9b1; --ink-3: #938f87; --hairline: #2f2e2b; --hairline-strong: #3d3b37; --track: #2f2e2b;
+    --accent: #7b9af0; --accent-ink: #a3b8f5; --accent-soft: #1d2640; --on-accent: #0c1430;
+    --chrome: #0f0f0e; --chrome-line: #2a2926;
+    --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.5);
+    --unhealthy: #e5484d; --unreachable: #8593a6; --pending: #5b5955;
+    --healthy-ink: #4ade80; --warning-ink: #f5c04a; --unhealthy-ink: #ff8a8a; --unreachable-ink: #aab4c3; --evicted-ink: #b69cff; --pending-ink: #a6a29a;
+    --src-code: #e3b341; --src-retina: #f472b6;
+    --live-ink: #ff9a80; --live-soft: #3a2620;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #141413; --surface: #1c1b19; --surface-2: #232220; --surface-hover: #2a2926;
+  --ink: #f1efea; --ink-2: #bdb9b1; --ink-3: #938f87; --hairline: #2f2e2b; --hairline-strong: #3d3b37; --track: #2f2e2b;
+  --accent: #7b9af0; --accent-ink: #a3b8f5; --accent-soft: #1d2640; --on-accent: #0c1430;
+  --chrome: #0f0f0e; --chrome-line: #2a2926;
+  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.5);
+  --unhealthy: #e5484d; --unreachable: #8593a6; --pending: #5b5955;
+  --healthy-ink: #4ade80; --warning-ink: #f5c04a; --unhealthy-ink: #ff8a8a; --unreachable-ink: #aab4c3; --evicted-ink: #b69cff; --pending-ink: #a6a29a;
+  --src-code: #e3b341; --src-retina: #f472b6;
+  --live-ink: #ff9a80; --live-soft: #3a2620;
+}

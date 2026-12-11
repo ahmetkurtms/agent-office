@@ -16,6 +16,13 @@ Test Case Sync at `/sync/` (it runs inside the same process) and the Agent Offic
 in their tabs: `/vm/` or `/sync/` opened on their own move into their tab, at the same page (a VM Dashboard page
 `/vm/#/vm/<cluster>/<node>` becomes `/#vm/vm/<cluster>/<node>`, which a reload or a bookmark keeps).
 
+## Look
+
+Every tab uses one design language: the colours, type, radii and shadows in `ui/tokens.css`. Home, Test Case Sync and
+the Agent Office link it (`/ui/tokens.css`, served by the backend); the VM Dashboard bundles it at build time. Change a
+colour there, never in a tool's own stylesheet. The rules (what each colour means, status words and icons) are in the
+UltraCU design system.
+
 ## Run
 
 Windows: double-click `start.bat` (demo data: `start-demo.bat`). macOS/Linux: `./start.command` (demo:
@@ -64,8 +71,8 @@ fallback. Each is tried once when saved. The agent runner reads them in the back
 
 ## Agent Office
 
-The office runs on demo data until its backend exists. It can also be opened on its own: `cd office`,
-`python -m http.server 8000`, then http://127.0.0.1:8000/?demo=1. The endpoints it expects are listed at the top of
+The office runs on demo data until its backend exists. It can also be opened on its own, from the repository root (so
+it finds the shared `ui/tokens.css`): `python -m http.server 8000`, then http://127.0.0.1:8000/office/?demo=1. The endpoints it expects are listed at the top of
 `office/index.html`:
 
 | Endpoint | Purpose |

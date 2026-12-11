@@ -1,143 +1,141 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Agent Office</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%23ff7a59%22/%3E%3Crect x=%229%22 y=%2211%22 width=%2214%22 height=%2210%22 rx=%223%22 fill=%22%23fff7f2%22/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../ui/tokens.css">
 <style>
 :root{
-  --cream:#efe7da; --ink:#3b342c; --muted:#8a7f72; --coral:#ff7a59; --coral-d:#e9603f;
-  --glass:rgba(255,250,243,.72); --glass-edge:rgba(255,255,255,.8); --side:360px;
+  /* the scene keeps its warm light look in every theme; everything over it uses the shared UltraCU tokens (../ui/tokens.css) */
+  --scene-floor:#efe7da; --scene-ink:#3b342c; --scene-muted:var(--ink-2); --side:360px;
 }
 *{box-sizing:border-box;margin:0;padding:0}
-html,body{height:100%;overflow:hidden;background:var(--cream);color:var(--ink);font-family:Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+html,body{height:100%;overflow:hidden;background:var(--scene-floor);color:var(--ink);font-family:var(--font);-webkit-font-smoothing:antialiased}
 #scene{position:fixed;inset:0;display:block}
 .vignette{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at 42% 58%,transparent 58%,rgba(120,96,70,.14) 100%)}
-.glass{background:var(--glass);backdrop-filter:blur(18px) saturate(1.25);-webkit-backdrop-filter:blur(18px) saturate(1.25);border:1px solid var(--glass-edge);box-shadow:0 10px 40px rgba(90,70,50,.12),0 1px 0 rgba(255,255,255,.6) inset;border-radius:18px}
+.glass{background:color-mix(in srgb,var(--surface) 90%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--hairline);box-shadow:var(--shadow-lg);border-radius:var(--radius)}
 button{font:inherit;color:inherit;cursor:pointer;border:none;background:none}
 [hidden]{display:none!important}
 
 /* top bar */
-.topbar{position:fixed;top:0;left:0;right:0;height:60px;display:flex;align-items:center;gap:14px;padding:0 20px;background:rgba(250,245,237,.82);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid rgba(59,52,44,.08);z-index:5}
+.topbar{position:fixed;top:0;left:0;right:0;height:56px;display:flex;align-items:center;gap:14px;padding:0 20px;background:color-mix(in srgb,var(--surface) 88%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--hairline);z-index:5}
 .brand{display:flex;align-items:center;gap:10px;margin-right:auto}
-.logo{width:30px;height:30px;border-radius:9px;background:var(--coral);display:grid;place-items:center;box-shadow:0 4px 14px rgba(255,122,89,.4)}
-.logo i{width:13px;height:9px;border-radius:3px;background:#fff7f2;position:relative}
-.logo i::before,.logo i::after{content:"";position:absolute;top:3px;width:3px;height:3px;border-radius:1px;background:var(--coral)}
+.logo{width:30px;height:30px;border-radius:var(--radius-sm);background:var(--accent);display:grid;place-items:center}
+.logo i{width:13px;height:9px;border-radius:3px;background:var(--surface)7f2;position:relative}
+.logo i::before,.logo i::after{content:"";position:absolute;top:3px;width:3px;height:3px;border-radius:1px;background:var(--accent)}
 .logo i::before{left:3px}.logo i::after{right:3px}
-.brand b{font-family:"Space Grotesk",sans-serif;font-size:18px;font-weight:700;letter-spacing:-.01em}
+.brand b{font-size:18px;font-weight:700;letter-spacing:-.01em}
 /* inside the UltraCU Home (a frame under its tab bar): no second title bar, only the status pills on the right */
 body.embedded .topbar{justify-content:flex-end;background:none;border-bottom:0;backdrop-filter:none;-webkit-backdrop-filter:none;pointer-events:none}
 body.embedded .topbar>*{pointer-events:auto}
 body.embedded .brand .logo,body.embedded #brand{display:none}
-.pill{display:flex;align-items:center;gap:8px;font-size:13px;padding:7px 12px;border-radius:999px;background:rgba(255,255,255,.7);border:1px solid rgba(59,52,44,.08)}
-.pill b{font-family:"Space Grotesk",sans-serif;font-weight:600}
-.pill.conn{color:var(--muted);font-size:12px}
-.pill.conn.off{color:#b3483e}
-.dot{width:8px;height:8px;border-radius:50%;background:#b9ad9e;flex:none}
-.dot.live{background:var(--coral);box-shadow:0 0 0 4px rgba(255,122,89,.18);animation:pulse 1.4s ease-in-out infinite}
+.pill{display:flex;align-items:center;gap:8px;font-size:13px;padding:7px 12px;border-radius:999px;background:var(--surface);border:1px solid var(--hairline)}
+.pill b{font-weight:600}
+.pill.conn{color:var(--ink-3);font-size:12px}
+.pill.conn.off{color:var(--unhealthy-ink)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--pending);flex:none}
+.dot.live{background:var(--live);box-shadow:0 0 0 4px rgba(255,122,89,.18);animation:pulse 1.4s ease-in-out infinite}
 @keyframes pulse{50%{box-shadow:0 0 0 7px rgba(255,122,89,.06)}}
-.clock{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
-.btn{padding:7px 12px;font-size:13px;font-weight:500;border-radius:999px;background:rgba(255,255,255,.7);border:1px solid rgba(59,52,44,.08);transition:background .15s}
-.btn:hover{background:#fff}
+.clock{font-size:13px;color:var(--ink-3);font-variant-numeric:tabular-nums}
+.btn{padding:7px 12px;font-size:13px;font-weight:500;border-radius:999px;background:var(--surface);border:1px solid var(--hairline);transition:background .15s}
+.btn:hover{background:var(--surface)}
 
 
 /* waiting for you: a counter in the top bar (hidden at 0) and, on click, the list */
-.pill.wait{cursor:pointer;color:var(--coral-d);background:rgba(255,122,89,.12);border-color:rgba(255,122,89,.25);font-weight:600}
+.pill.wait{cursor:pointer;color:var(--live-ink);background:rgba(255,122,89,.12);border-color:rgba(255,122,89,.25);font-weight:600}
 .pill.wait:hover,.pill.wait[aria-expanded="true"]{background:rgba(255,122,89,.2)}
-.waiting{position:fixed;top:70px;right:16px;width:var(--side);max-height:min(460px,calc(100% - 100px));padding:14px 16px 10px;display:flex;flex-direction:column;z-index:6;box-shadow:0 16px 48px rgba(90,70,50,.22)}
-.waiting h2{font-family:"Space Grotesk",sans-serif;font-size:16px;font-weight:600}
-.waiting p.note{font-size:12px;color:var(--muted);margin:2px 0 8px}
+.waiting{position:fixed;top:70px;right:16px;width:var(--side);max-height:min(460px,calc(100% - 100px));padding:14px 16px 10px;display:flex;flex-direction:column;z-index:6;box-shadow:var(--shadow-lg)}
+.waiting h2{font-size:16px;font-weight:600}
+.waiting p.note{font-size:12px;color:var(--ink-3);margin:2px 0 8px}
 .waiting ul{list-style:none;overflow:auto;min-height:0;margin:0 -6px}
 .waiting li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:9px;row-gap:2px;align-items:center;padding:8px 6px;border-radius:10px;cursor:pointer}
-.waiting li:hover{background:rgba(255,255,255,.65)}
+.waiting li:hover{background:var(--surface-hover)}
 .waiting li .avatar{grid-row:span 2;width:22px;height:22px;font-size:11px}
-.waiting .who{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.waiting .who{font-size:12px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .waiting .what{grid-column:2;font-size:13px;font-weight:600;line-height:1.35}
-.waiting .done-btn{grid-row:span 2;font-size:12px;font-weight:600;padding:5px 10px;border-radius:999px;background:#fff;border:1px solid rgba(59,52,44,.12)}
-.waiting .done-btn:hover{border-color:#3f8a55;color:#3f8a55}
-.waiting .err{grid-column:2 / 4;font-size:12px;color:#b3483e}
+.waiting .done-btn{grid-row:span 2;font-size:12px;font-weight:600;padding:5px 10px;border-radius:999px;background:var(--surface);border:1px solid var(--hairline-strong)}
+.waiting .done-btn:hover{border-color:var(--healthy-ink);color:var(--healthy-ink)}
+.waiting .err{grid-column:2 / 4;font-size:12px;color:var(--unhealthy-ink)}
 
 /* right column: the message feed on top, the agents below */
 .side{position:fixed;top:76px;right:16px;bottom:22px;width:var(--side);display:flex;flex-direction:column;gap:12px;z-index:3}
 .side>.glass{padding:14px 16px 8px;display:flex;flex-direction:column;min-height:0}
-.side h2{font-family:"Space Grotesk",sans-serif;font-size:16px;font-weight:600}
+.side h2{font-size:16px;font-weight:600}
 .box-head{display:flex;align-items:baseline;gap:8px;margin-bottom:6px}
-.box-head small{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.box-head small{font-size:12px;color:var(--ink-3);font-variant-numeric:tabular-nums}
 
 /* message feed */
 .feed-box{flex:0 0 38%}
 .feed{list-style:none;display:flex;flex-direction:column;overflow:auto;min-height:0}
-.feed li{padding:9px 2px;border-bottom:1px solid rgba(59,52,44,.06);animation:slide .3s ease}
+.feed li{padding:9px 2px;border-bottom:1px solid var(--hairline);animation:slide .3s ease}
 @keyframes slide{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
-.feed .who{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:#6d6357}
-.feed .who small{margin-left:auto;font-weight:500;color:#a3978a;font-variant-numeric:tabular-nums}
-.feed .arrow{color:#b9ad9e;font-weight:500}
+.feed .who{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--ink-2)}
+.feed .who small{margin-left:auto;font-weight:500;color:var(--ink-3);font-variant-numeric:tabular-nums}
+.feed .arrow{color:var(--pending);font-weight:500}
 .feed p{font-size:13px;line-height:1.4;margin-top:3px;color:var(--ink)}
-.feed li.ok p{color:#3f8a55}
-.feed li.error p{color:#b3483e}
-.feed .empty{font-size:12.5px;color:var(--muted);padding:6px 2px;border:none}
+.feed li.ok p{color:var(--healthy-ink)}
+.feed li.error p{color:var(--unhealthy-ink)}
+.feed .empty{font-size:12.5px;color:var(--ink-3);padding:6px 2px;border:none}
 .avatar{width:16px;height:16px;border-radius:50%;display:grid;place-items:center;font-size:9px;font-weight:700;color:#fff;flex:none}
 
 /* agents: who they are, their model, tokens today and what they do now; click one to go to its room */
 .agents-box{flex:1}
 .roster{list-style:none;overflow:auto;min-height:0;margin:0 -6px}
 .roster li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:9px;row-gap:2px;align-items:center;padding:7px 6px;border-radius:10px;cursor:pointer;transition:background .15s}
-.roster li:hover{background:rgba(255,255,255,.65)}
+.roster li:hover{background:var(--surface-hover)}
 .roster li .avatar{grid-row:span 2;width:22px;height:22px;font-size:11px}
 .roster .nm{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.roster .doing{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.roster li.working .doing{color:var(--coral-d);font-weight:600}
-.roster li.working .doing::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--coral);margin-right:5px;vertical-align:1px;animation:blink 1s ease-in-out infinite}
-.roster li.done .doing{color:#3f8a55;font-weight:600}
-.roster .model{justify-self:end;font:inherit;font-size:11px;font-weight:600;color:#5b4b9a;background:#ece7f7;border:1px solid rgba(91,75,154,.15);border-radius:7px;padding:2px 4px;max-width:120px}
+.roster .doing{font-size:12px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.roster li.working .doing{color:var(--live-ink);font-weight:600}
+.roster li.working .doing::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--live);margin-right:5px;vertical-align:1px;animation:blink 1s ease-in-out infinite}
+.roster li.done .doing{color:var(--healthy-ink);font-weight:600}
+.roster .model{justify-self:end;font:inherit;font-size:11px;font-weight:600;color:var(--ink-2);background:var(--surface-2);border:1px solid var(--hairline);border-radius:var(--radius-sm);padding:2px 4px;max-width:120px}
 .roster .model:disabled{opacity:1;cursor:help}
-.roster .tok{justify-self:end;font-size:11.5px;font-weight:600;color:#6d6357;font-variant-numeric:tabular-nums}
-.roster li.working .tok{color:var(--coral-d)}
-.roster li.team{display:block;cursor:default;padding:10px 6px 2px;font-family:"Space Grotesk",sans-serif;font-size:11px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+.roster .tok{justify-self:end;font-size:11.5px;font-weight:600;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.roster li.working .tok{color:var(--live-ink)}
+.roster li.team{display:block;cursor:default;padding:10px 6px 2px;font-size:11px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3)}
 .roster li.team:hover{background:none}
 
 /* command bar */
-.command{position:fixed;bottom:22px;left:calc((100% - var(--side) - 16px) / 2);transform:translateX(-50%);width:min(600px,calc(100% - var(--side) - 80px));display:flex;align-items:center;gap:10px;padding:8px 8px 8px 14px;border-radius:20px;z-index:3}
-.command .to{appearance:none;-webkit-appearance:none;flex:none;max-width:190px;font-family:"Space Grotesk",sans-serif;font-size:12px;font-weight:700;letter-spacing:.04em;cursor:pointer;
-  color:var(--to-ink,var(--coral-d));background:var(--to-bg,rgba(255,122,89,.12)) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238a7f72' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 9px center;
+.command{position:fixed;bottom:22px;left:calc((100% - var(--side) - 16px) / 2);transform:translateX(-50%);width:min(600px,calc(100% - var(--side) - 80px));display:flex;align-items:center;gap:10px;padding:8px 8px 8px 14px;border-radius:var(--radius);z-index:3}
+.command .to{appearance:none;-webkit-appearance:none;flex:none;max-width:190px;font-size:12px;font-weight:700;letter-spacing:.04em;cursor:pointer;
+  color:var(--to-ink,var(--accent-ink));background:var(--to-bg,var(--accent-soft)) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238a7f72' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 9px center;
   border:1px solid transparent;border-radius:8px;padding:6px 26px 6px 9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:background-color .15s}
-.command .to:hover{border-color:rgba(59,52,44,.12)}
-.command .to:focus-visible{outline:2px solid var(--coral);outline-offset:1px}
-.command .to option,.command .to optgroup{font-family:Inter,sans-serif;color:var(--ink);background:#fff;letter-spacing:0}
+.command .to:hover{border-color:var(--hairline-strong)}
+.command .to:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.command .to option,.command .to optgroup{color:var(--ink);background:var(--surface);letter-spacing:0}
 .command input{flex:1;border:none;outline:none;background:transparent;font:inherit;font-size:15px;color:var(--ink);padding:10px 4px;min-width:0}
-.command input::placeholder{color:#a3978a}
-.send{background:var(--coral);color:#fff;font-weight:600;font-size:14px;padding:11px 18px;border-radius:14px;box-shadow:0 4px 14px rgba(255,122,89,.35);transition:transform .15s,background .15s}
-.send:hover{background:var(--coral-d)}.send:active{transform:scale(.96)}
+.command input::placeholder{color:var(--ink-3)}
+.send{background:var(--accent);color:var(--on-accent);font-weight:600;font-size:14px;padding:10px 18px;border-radius:var(--radius-sm);transition:transform .15s,background .15s}
+.send:hover{background:color-mix(in srgb,var(--accent) 88%,#000)}.send:active{transform:scale(.96)}
 .send:disabled{opacity:.55;cursor:wait}
 
 /* labels pinned to 3D agents */
 #labels{position:fixed;inset:0;pointer-events:none;z-index:2}
 .label3d{position:absolute;left:0;top:0;pointer-events:none;padding:5px 9px 6px;border-radius:9px;white-space:nowrap;will-change:transform;background:rgba(255,251,246,.9);border:1px solid rgba(59,52,44,.1);box-shadow:0 3px 12px rgba(90,70,50,.12);max-width:250px}
-.label3d .name{font-size:12px;font-weight:700;color:var(--ink);line-height:1.2}
-.label3d .what{font-size:11.5px;font-weight:500;color:#958a7d;line-height:1.25;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.label3d .name{font-size:12px;font-weight:700;color:var(--scene-ink);line-height:1.2}
+.label3d .what{font-size:11.5px;font-weight:500;color:var(--scene-muted);line-height:1.25;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
 .label3d .tok{font-size:10.5px;font-weight:700;color:#6d6357;line-height:1.25;margin-top:2px;font-variant-numeric:tabular-nums}
 .label3d.working{background:#fff;border-color:rgba(255,122,89,.65);box-shadow:0 4px 16px rgba(255,122,89,.25)}
-.label3d.working .what{color:var(--coral-d);font-weight:600}
-.label3d.working .what::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--coral);margin-right:5px;vertical-align:1px;animation:blink 1s ease-in-out infinite}
-.label3d.working .tok{color:var(--coral-d)}
+.label3d.working .what{color:#a8401f;font-weight:600}
+.label3d.working .what::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--live);margin-right:5px;vertical-align:1px;animation:blink 1s ease-in-out infinite}
+.label3d.working .tok{color:#a8401f}
 @keyframes blink{50%{opacity:.25}}
 .label3d.done{border-color:rgba(76,150,96,.5)}
-.label3d.done .what{color:#3f8a55;font-weight:600}
+.label3d.done .what{color:#147a3a;font-weight:600}
 .label3d.sleeping{background:rgba(255,251,246,.78)}
 .label3d.sub{background:rgba(255,251,246,.72);border-style:dashed}
-.label3d.sub .name{font-size:11px;color:#8a7f72}
+.label3d.sub .name{font-size:11px;color:var(--scene-muted)}
 .label3d .trig{display:flex;align-items:center;gap:5px;font-size:10.5px;font-weight:500;color:#6d6357;line-height:1.25;margin-top:4px}
 .label3d .trig i{font-style:normal;font-size:9px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:1px 5px;border-radius:5px;background:#efe7da;color:#6d6357}
 .label3d .trig i.schedule{background:#e8e2f7;color:#5b4b9a}
 .label3d .trig i.ceo,.label3d .trig i.you{background:rgba(255,122,89,.15);color:#c4512f}
 .label3d .trig i.event{background:#dcefe9;color:#2f7466}
 .label3d .stem{position:absolute;left:50%;top:100%;width:1px;background:rgba(59,52,44,.35);height:0}
-.room-name{position:absolute;left:0;top:0;pointer-events:none;font-family:'Space Grotesk',sans-serif;font-size:12px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:#4a4137;white-space:nowrap;will-change:transform;text-shadow:0 1px 0 rgba(255,255,255,.7)}
-.room-name small{display:block;font-family:Inter,sans-serif;font-size:11px;font-weight:500;letter-spacing:0;text-transform:none;color:#8a7f72;margin-top:1px}
+.room-name{position:absolute;left:0;top:0;pointer-events:none;font-size:12px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:#4a4137;white-space:nowrap;will-change:transform;text-shadow:0 1px 0 rgba(255,255,255,.7)}
+.room-name small{display:block;font-size:11px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--scene-muted);margin-top:1px}
 </style>
 <script type="importmap">
 {"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}
@@ -457,7 +455,7 @@ function softShadow(parent, w, d, x, z, y = .115, strength = 1) {
 }
 
 await Promise.race([
-  Promise.all([document.fonts.load('600 40px "Space Grotesk"'), document.fonts.load('500 20px Inter'), document.fonts.load('600 20px Inter')]),
+  Promise.all([document.fonts.load('600 40px "Segoe UI", system-ui, sans-serif'), document.fonts.load('500 20px "Segoe UI", system-ui, sans-serif'), document.fonts.load('600 20px "Segoe UI", system-ui, sans-serif')]),
   new Promise(r => setTimeout(r, 1800)),
 ]).catch(() => {});
 
@@ -527,7 +525,7 @@ if (TEAMS.length === 2) {
     const lane = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, HALL * .55), new THREE.MeshStandardMaterial({ color:team.colors.lane, roughness:.95 }));
     lane.rotation.x = -Math.PI / 2; lane.position.set((x0 + x1) / 2, .015, front + HALL * .4); lane.receiveShadow = true; scene.add(lane);
     const label = canvasTexture(2048, 160), { ctx } = label;
-    ctx.font = '700 128px "Space Grotesk"'; ctx.letterSpacing = '48px'; ctx.fillStyle = team.colors.ink; ctx.globalAlpha = .32;
+    ctx.font = '700 128px "Segoe UI", system-ui, sans-serif'; ctx.letterSpacing = '48px'; ctx.fillStyle = team.colors.ink; ctx.globalAlpha = .32;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(fitText(ctx, team.name.toUpperCase(), 2000), 1024, 84);
     label.t.needsUpdate = true;
     const w = Math.min(34, (x1 - x0) * .6), h = w * 160 / 2048;
@@ -568,7 +566,7 @@ function drawFloorText(room) {
   ctx.letterSpacing = '6px'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   const text = room.name.toUpperCase();   // the team is written along its side of the office
   let size = 88;   // as large as fits, down to 48
-  do { ctx.font = '600 ' + size + 'px "Space Grotesk"'; size -= 4; } while (size >= 48 && ctx.measureText(text).width > 1000);
+  do { ctx.font = '600 ' + size + 'px "Segoe UI", system-ui, sans-serif'; size -= 4; } while (size >= 48 && ctx.measureText(text).width > 1000);
   ctx.fillText(fitText(ctx, text, 1000), 512, 82);
   t.needsUpdate = true;
 }
@@ -790,18 +788,18 @@ const boardData = { runs:0, working:0, asleep:0, tokens:0 };
 function drawBoard() {
   const { ctx } = board;
   ctx.fillStyle = '#2f2a25'; ctx.fillRect(0, 0, 720, 400);
-  ctx.fillStyle = '#c7b9a6'; ctx.font = '600 24px Inter'; ctx.fillText(BRAND + ' · today', 36, 52);
+  ctx.fillStyle = '#c7b9a6'; ctx.font = '600 24px "Segoe UI", system-ui, sans-serif'; ctx.fillText(BRAND + ' · today', 36, 52);
   ctx.fillStyle = '#ff9474'; ctx.beginPath(); ctx.arc(680, 44, 8, 0, Math.PI * 2); ctx.fill();
   const tile = (x, y, value, label) => {
-    ctx.fillStyle = '#fff4e8'; ctx.font = '700 84px "Space Grotesk"'; ctx.fillText(String(value), x, y);
-    ctx.fillStyle = '#a89c8c'; ctx.font = '500 22px Inter'; ctx.fillText(label, x, y + 34);
+    ctx.fillStyle = '#fff4e8'; ctx.font = '700 84px "Segoe UI", system-ui, sans-serif'; ctx.fillText(String(value), x, y);
+    ctx.fillStyle = '#a89c8c'; ctx.font = '500 22px "Segoe UI", system-ui, sans-serif'; ctx.fillText(label, x, y + 34);
   };
   tile(36, 172, boardData.runs, 'jobs done');
   tile(260, 172, boardData.working, 'working');
   tile(484, 172, boardData.asleep, 'asleep');
   ctx.fillStyle = '#3d3731'; ctx.fillRect(36, 246, 648, 2);
-  ctx.fillStyle = '#fff4e8'; ctx.font = '700 64px "Space Grotesk"'; ctx.fillText(kShort(boardData.tokens) + ' tokens', 36, 336);
-  ctx.fillStyle = '#a89c8c'; ctx.font = '500 22px Inter'; ctx.fillText('used today · 0 while idle', 36, 370);
+  ctx.fillStyle = '#fff4e8'; ctx.font = '700 64px "Segoe UI", system-ui, sans-serif'; ctx.fillText(kShort(boardData.tokens) + ' tokens', 36, 336);
+  ctx.fillStyle = '#a89c8c'; ctx.font = '500 22px "Segoe UI", system-ui, sans-serif'; ctx.fillText('used today · 0 while idle', 36, 370);
   board.t.needsUpdate = true;
 }
 (() => {
@@ -820,7 +818,7 @@ drawBoard();
 /* "z" sprite for sleeping agents */
 const zTex = (() => {
   const { ctx, t } = canvasTexture(64, 64);
-  ctx.font = '700 50px "Space Grotesk"'; ctx.fillStyle = '#7d7266'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = '700 50px "Segoe UI", system-ui, sans-serif'; ctx.fillStyle = '#7d7266'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText('z', 32, 34); t.needsUpdate = true; return t;
 })();
 
@@ -838,32 +836,32 @@ function drawScreen(a) {
   const pic = SCREEN_PICS.length ? SCREEN_PICS[AGENTS.indexOf(a) % SCREEN_PICS.length] : null;
   if (a.state === 'sleeping' && pic && paintPicture(ctx, 0, 0, SW, SH - 64, pic.v, pic.img)) {
     ctx.fillStyle = agentColor(a.id); ctx.fillRect(0, SH - 64, SW, 64);
-    ctx.fillStyle = '#ffffff'; ctx.font = '600 19px Inter'; ctx.fillText(fitText(ctx, a.name, SW - 44), 22, SH - 38);
-    ctx.font = '500 15px Inter'; ctx.fillText(fitText(ctx, sleepText(a), SW - 44), 22, SH - 15);
+    ctx.fillStyle = '#ffffff'; ctx.font = '600 19px "Segoe UI", system-ui, sans-serif'; ctx.fillText(fitText(ctx, a.name, SW - 44), 22, SH - 38);
+    ctx.font = '500 15px "Segoe UI", system-ui, sans-serif'; ctx.fillText(fitText(ctx, sleepText(a), SW - 44), 22, SH - 15);
     return;
   }
   if (a.state === 'sleeping') {
     const g = ctx.createLinearGradient(0, 0, SW, SH); // sleeping screens glow calmly in the agent's color
     g.addColorStop(0, '#2a2440'); g.addColorStop(1, agentColor(a.id));
     ctx.fillStyle = g; ctx.fillRect(0, 0, SW, SH);
-    ctx.fillStyle = '#f3e6ff'; ctx.font = '600 22px Inter'; ctx.fillText(fitText(ctx, a.name, SW - 52), 26, 48);
-    ctx.font = '500 18px Inter'; ctx.fillText(sleepText(a), 26, 78);
-    if (a.lastSummary) { ctx.fillStyle = 'rgba(255,240,230,.7)'; ctx.font = '500 15px Inter'; ctx.fillText(fitText(ctx, 'last: ' + a.lastSummary, SW - 52), 26, 200); }
+    ctx.fillStyle = '#f3e6ff'; ctx.font = '600 22px "Segoe UI", system-ui, sans-serif'; ctx.fillText(fitText(ctx, a.name, SW - 52), 26, 48);
+    ctx.font = '500 18px "Segoe UI", system-ui, sans-serif'; ctx.fillText(sleepText(a), 26, 78);
+    if (a.lastSummary) { ctx.fillStyle = 'rgba(255,240,230,.7)'; ctx.font = '500 15px "Segoe UI", system-ui, sans-serif'; ctx.fillText(fitText(ctx, 'last: ' + a.lastSummary, SW - 52), 26, 200); }
     return;
   }
   ctx.fillStyle = '#fbf5ec'; ctx.fillRect(0, 0, SW, SH);
   ctx.fillStyle = a.state === 'done' ? '#5aa06e' : '#ff7a59'; ctx.fillRect(0, 0, SW, 46);
-  ctx.fillStyle = '#fff'; ctx.font = '600 20px Inter'; ctx.fillText(fitText(ctx, a.name, SW - 170), 22, 30);
-  ctx.font = '500 15px Inter'; ctx.textAlign = 'right';
+  ctx.fillStyle = '#fff'; ctx.font = '600 20px "Segoe UI", system-ui, sans-serif'; ctx.fillText(fitText(ctx, a.name, SW - 170), 22, 30);
+  ctx.font = '500 15px "Segoe UI", system-ui, sans-serif'; ctx.textAlign = 'right';
   ctx.fillText(a.state === 'done' ? 'DONE' : a.state === 'thinking' ? 'THINKING' : 'WORKING · ' + elapsed(a) + 's', SW - 22, 29); ctx.textAlign = 'left';
   if (a.state === 'done') {
-    ctx.fillStyle = '#5aa06e'; ctx.font = '700 64px "Space Grotesk"'; ctx.fillText('✓', 22, 150);
-    ctx.fillStyle = '#3b342c'; ctx.font = '600 20px Inter'; ctx.fillText(fitText(ctx, a.task || 'done', SW - 110), 86, 118);
-    ctx.fillStyle = '#6d6357'; ctx.font = '500 17px Inter'; ctx.fillText((a.lastDuration ?? '?') + 's · going back to sleep', 86, 146);
+    ctx.fillStyle = '#5aa06e'; ctx.font = '700 64px "Segoe UI", system-ui, sans-serif'; ctx.fillText('✓', 22, 150);
+    ctx.fillStyle = '#3b342c'; ctx.font = '600 20px "Segoe UI", system-ui, sans-serif'; ctx.fillText(fitText(ctx, a.task || 'done', SW - 110), 86, 118);
+    ctx.fillStyle = '#6d6357'; ctx.font = '500 17px "Segoe UI", system-ui, sans-serif'; ctx.fillText((a.lastDuration ?? '?') + 's · going back to sleep', 86, 146);
     return;
   }
-  ctx.fillStyle = '#8a7f72'; ctx.font = '500 16px Inter'; ctx.fillText(fitText(ctx, a.task || '', SW - 44), 22, 76);
-  ctx.fillStyle = '#e9603f'; ctx.font = '600 21px Inter'; ctx.fillText(fitText(ctx, a.action || 'starting…', SW - 44), 22, 108);
+  ctx.fillStyle = '#8a7f72'; ctx.font = '500 16px "Segoe UI", system-ui, sans-serif'; ctx.fillText(fitText(ctx, a.task || '', SW - 44), 22, 76);
+  ctx.fillStyle = '#e9603f'; ctx.font = '600 21px "Segoe UI", system-ui, sans-serif'; ctx.fillText(fitText(ctx, a.action || 'starting…', SW - 44), 22, 108);
   ctx.fillStyle = '#8a7f72'; ctx.font = '500 15px ui-monospace, Menlo, monospace';
   (a.steps || []).slice(-3).forEach((s, i) => ctx.fillText(fitText(ctx, '· ' + s, SW - 44), 22, 142 + i * 22));
   const p = (performance.now() / 1400) % 1;
@@ -1493,7 +1491,7 @@ function buildRecipients() {
 // the chip is as wide as the name picked (a select is otherwise as wide as its longest option)
 function fitRecipient() {
   const sel = $('recipient'), m = document.createElement('canvas').getContext('2d');
-  m.font = '700 12px "Space Grotesk"'; m.letterSpacing = '.48px';
+  m.font = '700 12px "Segoe UI", system-ui, sans-serif'; m.letterSpacing = '.48px';
   sel.style.width = Math.ceil(m.measureText(sel.selectedOptions[0]?.text || '').width + 38) + 'px';
 }
 buildRecipients(); fitRecipient();
