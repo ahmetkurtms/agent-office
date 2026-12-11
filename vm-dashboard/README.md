@@ -12,7 +12,7 @@ every pod of a namespace), when you ask it to.
   (💡 and how many). Services on a different version from most other VMs are not listed as issues and don't
   put a VM under *Needs attention*, since that is often intended: the VM page lists them (folded away), with
   which VMs run which version. When there is no majority (for example 2 VMs on 2 versions) nothing is listed,
-  since no VM is the odd one out. The app follows the system light/dark theme or one you pick.
+  since no VM is the odd one out. The app follows the light/dark theme chosen for every tool in UltraCU's Settings › Appearance (or the system's).
 - **Workloads without pods:** a workload that has no pods at all is not listed, not counted among the VM's
   services and does not affect the VM's status (OpenLens shows no pod for it either). That covers workloads
   scaled to 0 (`kubectl scale --replicas=0`), DaemonSets that fit no node, CronJobs with no runs left, and
@@ -60,7 +60,7 @@ every pod of a namespace), when you ask it to.
     lines are made up.
 - **What to do:** for each problem, the app suggests a fix, with commands ready to paste
   (see [Recommendations](#recommendations)).
-- **Settings page** (⚙ top right): theme, plus the `config.yaml` options as simple choices: check interval,
+- **Settings page** (⚙ top right): the `config.yaml` options as simple choices (the theme is set in UltraCU's Settings, for every tool): check interval,
   history length, warning thresholds, timeouts, namespaces to hide and VM display names. Changes apply right
   away (no restart) and are written into `config.yaml`, keeping its comments. Kubeconfig paths and
   `extra_path` are shown but can only be changed in the file, because they decide which login programs run.

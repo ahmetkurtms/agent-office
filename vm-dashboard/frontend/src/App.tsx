@@ -73,7 +73,7 @@ export default function App() {
   const hash = useHashRoute();
   const goBack = useInAppBack(hash);
   const now = useNow();
-  const [theme, setTheme] = useTheme();
+  useTheme(); // set for every tool in UltraCU's Settings › Appearance
   const overview = usePolling(api.overview, 30_000);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -236,7 +236,7 @@ export default function App() {
         {overview.error && <div className="error-box">Cannot reach the dashboard backend: {overview.error}</div>}
         {refreshError && <div className="error-box">Check failed: {refreshError}</div>}
         {onSettings ? (
-          <SettingsPage theme={theme} setTheme={setTheme} onSaved={reloadAll} />
+          <SettingsPage onSaved={reloadAll} />
         ) : onAdd || showWelcome ? (
           <AddPage
             first={showWelcome}

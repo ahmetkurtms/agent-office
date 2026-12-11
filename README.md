@@ -26,14 +26,15 @@ Options are passed on to the server, for example `start.bat --port 8080`.
 
 ## Connections
 
-Every connection is entered in one place, the **Connections** tab (the gear on the right of the tab bar: tool accounts
-and AI models); the tools never ask for them themselves. They are saved on this computer only, in `vm-dashboard/data/` (git
+Every connection is entered in one place, the **Settings** tab (the gear on the right of the tab bar: appearance, tool
+accounts and AI models); the tools never ask for them themselves. Its **Appearance** (follow the system, light or
+dark) applies to every tab at once; the Agent Office keeps its own light look. They are saved on this computer only, in `vm-dashboard/data/` (git
 ignores it), in plain text readable by your Windows account.
 
 The first time, Home opens a **step-by-step guide**: Navify, then Azure DevOps, then Retina, then (optional) GitHub
 Copilot. Each step says what the connection is for and where to get it, next to the form that saves it. Once the guide
 is closed it no longer opens by itself: a **Continue setup** banner shows on Home while something the tools need is
-missing, and **Open the step-by-step guide** under Connections opens it again. A locked tab's **Open the setup guide** opens
+missing, and **Open the step-by-step guide** under Settings opens it again. A locked tab's **Open the setup guide** opens
 it at the step that tool needs.
 
 | Connection | What is asked | Used by | Saved in |
