@@ -342,6 +342,10 @@ class DemoVM:
     disk_gi: int = 98
     cpu_base: float = 10  # typical use, %
     mem_base: float = 64
+    cores: int = 8
+    instance_type: str = "vsphere-8c-24g"
+    region: str = "eu-central"
+    zone: str = "eu-central-dc1"
     leftovers: int = 0  # Completed pods of navify-anywhere-operator left over from earlier restarts
 
     @property
@@ -372,9 +376,11 @@ VMS = [
     DemoVM("eu-vm-autocu-4109", "talos-q4p-8wn", "10.40.12.109", _STD | {"rhapsody", "radid", "jobs"}, cpu_base=33,
            mem_base=51, leftovers=208),
     DemoVM("eu-vm-autocu-4110", _cp("eu-vm-autocu-4110"), "10.40.12.110", _STD | {"obs"}, cpu_base=8, mem_base=63),
-    DemoVM("lab-autocu01", "talos-2hv-x9c", "192.168.50.21", frozenset({"base", "otel"}), mem_gi=45.2, disk_gi=479,
+    DemoVM("lab-autocu01", "talos-2hv-x9c", "192.168.50.21", frozenset({"base", "otel"}),
+           cores=16, instance_type="bare-metal-16c-48g", zone="lab-basel", region="lab", mem_gi=45.2, disk_gi=479,
            cpu_base=7, mem_base=14),
-    DemoVM("lab-autocu02", "talos-6mt-r3j", "192.168.50.22", _STD | {"otel"}, mem_gi=45.2, disk_gi=479, cpu_base=13,
+    DemoVM("lab-autocu02", "talos-6mt-r3j", "192.168.50.22", _STD | {"otel"},
+           cores=16, instance_type="bare-metal-16c-48g", zone="lab-basel", region="lab", mem_gi=45.2, disk_gi=479, cpu_base=13,
            mem_base=31),
 ]
 (HEALTHY, REPUSHED, DISK_NOW, DISK_BEFORE, IDP_CRASH, REINSTALL, PREVIOUS, ROLLOUT, NO_CPU, MAINTENANCE, PLATFORM_ONLY,
@@ -557,16 +563,25 @@ class _Builder:
         self.raw.nodes.append({
             "metadata": {"name": vm.node, "creationTimestamp": _iso(self.installed),
                          "labels": {"node-role.kubernetes.io/control-plane": "", "kubernetes.io/hostname": vm.node,
-                                    "kubernetes.io/os": "linux"}},
+                                    "kubernetes.io/os": "linux", "kubernetes.io/arch": "amd64",
+                                    "node.kubernetes.io/instance-type": vm.instance_type,
+                                    "topology.kubernetes.io/region": vm.region,
+                                    "topology.kubernetes.io/zone": vm.zone}},
             "spec": {"unschedulable": cordoned, "taints": taints},
             "status": {
                 "conditions": conds,
-                "capacity": {"cpu": "8", "memory": f"{mem_ki + 2**19}Ki", "ephemeral-storage": f"{vm.disk_gi * 2**20}Ki",
-                             "pods": "110"},
-                "allocatable": {"cpu": "7950m", "memory": f"{mem_ki}Ki", "pods": "110"},
+                "capacity": {"cpu": str(vm.cores), "memory": f"{mem_ki + 2**19}Ki",
+                             "ephemeral-storage": f"{vm.disk_gi * 2**20}Ki", "pods": "110", "hugepages-1Gi": "0",
+                             "hugepages-2Mi": "0"},
+                "allocatable": {"cpu": f"{vm.cores * 1000 - 50}m", "memory": f"{mem_ki}Ki", "pods": "110",
+                                "ephemeral-storage": f"{int(vm.disk_gi * 0.9 * 2**20)}Ki"},
                 "addresses": [{"type": "InternalIP", "address": vm.ip}, {"type": "Hostname", "address": vm.node}],
                 "nodeInfo": {"kubeletVersion": K8S_VERSION, "osImage": OS_IMAGE, "kernelVersion": "6.12.48-talos",
-                             "containerRuntimeVersion": "containerd://2.0.6"},
+                             "containerRuntimeVersion": "containerd://2.0.6", "architecture": "amd64",
+                             "operatingSystem": "linux", "kubeProxyVersion": K8S_VERSION,
+                             "machineID": uuid.uuid5(uuid.NAMESPACE_DNS, f"{vm.node}.machine").hex,
+                             "systemUUID": str(uuid.uuid5(uuid.NAMESPACE_DNS, f"{vm.node}.system")).upper(),
+                             "bootID": str(uuid.uuid5(uuid.NAMESPACE_DNS, f"{vm.node}.boot.{self.booted:%Y%m%d%H%M}"))},
             },
         })
         cpu = vm.cpu_base + self.wobble(self.idx, 2.5)

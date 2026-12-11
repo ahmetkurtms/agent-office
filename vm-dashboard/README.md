@@ -13,6 +13,17 @@ every pod of a namespace), when you ask it to.
   put a VM under *Needs attention*, since that is often intended: the VM page lists them (folded away), with
   which VMs run which version. When there is no majority (for example 2 VMs on 2 versions) nothing is listed,
   since no VM is the odd one out. The app follows the system light/dark theme or one you pick.
+- **Pod versions** (button on the main page): one row per VM, one column per service of the team's namespace
+  (`default_namespace`, `team-autocu`; pick another in the dropdown). Each cell lists every version that service's pods
+  run on that VM, so a rollout in progress shows both versions; a version in amber is not the one most VMs run.
+  **Only differences** keeps the services whose version is not the same everywhere. Search by VM or service name.
+- **Hardware** (button on the main page): one row per VM, its machine as the node reports it, in column groups:
+  *Machine* (node, roles, instance type, region, zone, IPs, hostname), *CPU* and *Memory* (total, allocatable, in use,
+  usage), *Disk* (ephemeral storage, allocatable), *Pods* (running, capacity, used, GPUs), *System* (architecture, OS,
+  OS image, kernel, container runtime), *Kubernetes* (kubelet and API server versions, API latency, node age,
+  schedulable, taints, conditions) and *Identity* (machine ID, system UUID, boot ID). A spec in amber (cores, memory,
+  kernel, runtime...) differs from what most VMs have. Tick which groups to show, keep **Only differences**, sort by any
+  column, search any value, or download what is shown as **CSV**.
 - **Workloads without pods:** a workload that has no pods at all is not listed, not counted among the VM's
   services and does not affect the VM's status (OpenLens shows no pod for it either). That covers workloads
   scaled to 0 (`kubectl scale --replicas=0`), DaemonSets that fit no node, CronJobs with no runs left, and

@@ -32,8 +32,8 @@ from .store import Store
 from .sync_tool import SyncTool
 from .ai_access import AIAccess
 from .recommendations import Catalog, VMContext, count_all, recommend
-from .vms import (NO_NODE, VMDetail, add_drift, add_key_versions, add_version_spread, fleet_digests,
-                  fleet_key_versions, fleet_spread, fleet_versions, vms_of)
+from .vms import (NO_NODE, HardwareRow, PodVersionMatrix, VMDetail, add_drift, add_key_versions, add_version_spread, fleet_digests,
+                  fleet_key_versions, fleet_spread, fleet_versions, hardware_rows, pod_version_matrix, vms_of)
 
 log = logging.getLogger(__name__)
 
@@ -274,6 +274,16 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
             "navify_token": None if demo else navify.token_status().model_dump(),
             "vms": [vm.model_dump(exclude=DETAIL_ONLY) for vm in all_vms()],
         }
+
+    @app.get("/api/pod-versions", response_model=PodVersionMatrix)
+    def pod_versions(namespace: Optional[str] = None) -> PodVersionMatrix:
+        """Every VM against every service of one namespace (default: default_namespace): the versions its pods run."""
+        return pod_version_matrix(all_vms(), namespace or settings.default_namespace)
+
+    @app.get("/api/hardware", response_model=list[HardwareRow])
+    def hardware() -> list[HardwareRow]:
+        """Every VM's machine: CPU, memory, disk, pod capacity, OS, kernel, runtime, IDs, as its node reports them."""
+        return hardware_rows(all_vms())
 
     @app.get("/api/vms/{cluster_id}/{node}", response_model=VMDetail)
     def vm_detail(cluster_id: str, node: str) -> VMDetail:

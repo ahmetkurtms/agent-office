@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, ChevronsUpDown, Lightbulb, Plus, Search, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronUp, ChevronsUpDown, Cpu, Layers, Lightbulb, Plus, Search, Trash2, X } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { api } from "../api";
 import { Donut, type Slice } from "../components/Donut";
@@ -460,6 +460,12 @@ export function OverviewPage({ overview, onAddVM, onRemoved }: Props) {
             )}
           </div>
           <div className="toolbar">
+            <a className="btn" href="#/versions" title="Every VM against every service of the team's namespace: the versions their pods run">
+              <Layers size={15} aria-hidden /> Pod versions
+            </a>
+            <a className="btn" href="#/hardware" title="Every VM's machine: CPU, memory, disk, pod capacity, OS, kernel, runtime and IDs">
+              <Cpu size={15} aria-hidden /> Hardware
+            </a>
             <label className="search">
               <Search size={14} aria-hidden />
               <input className="input" type="search" placeholder="Search name, IP, version…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search clusters" />

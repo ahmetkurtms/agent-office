@@ -108,6 +108,26 @@ export interface NodeInfo {
   cpu_percent: number | null;
   memory_percent: number | null;
   pod_count: number;
+  // hardware and system details (missing in checks stored before they were collected)
+  hostname?: string | null;
+  external_ip?: string | null;
+  architecture?: string | null;
+  operating_system?: string | null;
+  kernel_version?: string | null;
+  container_runtime?: string | null;
+  machine_id?: string | null;
+  system_uuid?: string | null;
+  boot_id?: string | null;
+  instance_type?: string | null;
+  zone?: string | null;
+  region?: string | null;
+  cpu_total_millicores?: number | null; // capacity: every core (cpu_capacity_millicores is allocatable)
+  memory_total_bytes?: number | null; // capacity (memory_capacity_bytes is what pods may use)
+  disk_allocatable_bytes?: number | null;
+  pods_capacity?: number | null;
+  hugepages?: Record<string, string>;
+  gpus?: Record<string, string>;
+  taints?: string[];
 }
 
 export interface KubeEvent {
@@ -407,4 +427,61 @@ export interface LogLines {
   lines: string[];
   more: boolean; // as many lines as asked for came back: older ones may exist
   truncated: boolean; // the whole log was cut (it is very big)
+}
+
+/* ---------------------------------------------------------------- pod versions: every VM against every service of a namespace */
+
+/** One service on one VM: the versions its pods run (more than one during a rollout, or when it is stuck). */
+export interface PodVersionCell {
+  kind: string;
+  version: string | null; // the service's version (its spec)
+  pod_versions: string[]; // distinct versions of its pods that are not evicted
+  status: Status;
+  pods: number;
+}
+
+export interface PodVersionRow {
+  key: string;
+  cluster_id: string;
+  node: string | null;
+  name: string;
+  status: Status;
+  reason: string | null;
+  reachable: boolean;
+  checked_at: string | null;
+  cells: Record<string, PodVersionCell>; // service name -> its versions on this VM
+}
+
+export interface PodVersionColumn {
+  name: string;
+  kinds: string[];
+  vms: number; // how many VMs run it
+  usual: string | null; // the version most VMs run, when one clearly leads
+  versions: string[]; // every version seen across the VMs, most VMs first
+  differs: boolean; // not every VM that runs it runs the same version(s)
+}
+
+export interface PodVersionMatrix {
+  namespace: string;
+  namespaces: string[];
+  columns: PodVersionColumn[];
+  rows: PodVersionRow[];
+}
+
+/** One VM's machine, as its node reports it (node_info is null when the VM is unreachable or not checked yet). */
+export interface HardwareRow {
+  key: string;
+  cluster_id: string;
+  node: string | null;
+  name: string;
+  status: Status;
+  reason: string | null;
+  reachable: boolean;
+  checked_at: string | null;
+  server_version: string | null;
+  latency_ms: number | null;
+  metrics_available: boolean;
+  shared_cluster: boolean;
+  pods: number;
+  node_info: NodeInfo | null;
 }

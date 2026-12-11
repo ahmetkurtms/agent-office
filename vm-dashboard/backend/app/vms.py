@@ -354,3 +354,112 @@ def add_drift(vm: VMSummary, services: list[ServiceInfo], fleet: dict[str, str],
             drift.append(VersionDrift(service=f"{s.namespace}/{s.name}", version=s.version, usual=fleet[s.id],
                                       kind="build", digest=s.image_digest, usual_digest=digests[s.id]))
     vm.version_drift = drift
+
+
+# ---------------------------------------------------------------- pod versions of one namespace, VM by VM
+
+class PodVersionCell(BaseModel):
+    """One service on one VM: the versions its pods run (more than one during a rollout, or when stuck)."""
+
+    kind: str
+    version: Optional[str] = None  # the service's version (its spec)
+    pod_versions: list[str] = Field(default_factory=list)  # distinct versions of its pods that are not evicted
+    status: Status
+    pods: int = 0
+
+
+class PodVersionRow(BaseModel):
+    key: str
+    cluster_id: str
+    node: Optional[str] = None
+    name: str
+    status: Status
+    reason: Optional[str] = None
+    reachable: bool = False
+    checked_at: Optional[str] = None
+    cells: dict[str, PodVersionCell] = Field(default_factory=dict)  # service name -> its versions on this VM
+
+
+class PodVersionColumn(BaseModel):
+    name: str  # the service (Deployment, StatefulSet...) name
+    kinds: list[str] = Field(default_factory=list)
+    vms: int = 0  # how many VMs run it
+    usual: Optional[str] = None  # the version most VMs run, when one clearly leads
+    versions: list[str] = Field(default_factory=list)  # every version seen across the VMs, most VMs first
+    differs: bool = False  # not every VM that runs it runs the same version(s)
+
+
+class PodVersionMatrix(BaseModel):
+    namespace: str
+    namespaces: list[str] = Field(default_factory=list)  # namespaces with services on some VM, to pick another one
+    columns: list[PodVersionColumn] = Field(default_factory=list)
+    rows: list[PodVersionRow] = Field(default_factory=list)
+
+
+def pod_version_matrix(details: list[VMDetail], namespace: str) -> PodVersionMatrix:
+    """Each VM (row) against each service of `namespace` (column): the versions of that service's pods on that VM.
+    Services are matched by name, so a service that changed kind between releases stays one column."""
+    rows: list[PodVersionRow] = []
+    seen: dict[str, list[tuple[str, PodVersionCell]]] = defaultdict(list)
+    for vm in sorted(details, key=lambda v: _natural(v.name)):
+        row = PodVersionRow(key=vm.key, cluster_id=vm.cluster_id, node=vm.node, name=vm.name, status=vm.status,
+                            reason=vm.reason, reachable=vm.reachable, checked_at=vm.checked_at)
+        in_ns = [x for x in vm.services if x.namespace == namespace]
+        for name in {x.name for x in in_ns}:
+            s = _key_service(in_ns, name)
+            if s is None:
+                continue
+            pod_versions = sorted({p.version for p in s.pods if p.version and p.status != "evicted"})
+            cell = PodVersionCell(kind=s.kind, version=s.version, pod_versions=pod_versions or s.pod_versions,
+                                  status=s.status, pods=sum(p.status != "evicted" for p in s.pods))
+            row.cells[name] = cell
+            seen[name].append((vm.name, cell))
+        rows.append(row)
+
+    columns = []
+    for name in sorted(seen, key=_natural):
+        cells = [c for _, c in seen[name]]
+        shown = [tuple(c.pod_versions or ([c.version] if c.version else [])) for c in cells]
+        counts: dict[str, int] = defaultdict(int)
+        for vs in shown:
+            for v in vs:
+                counts[v] += 1
+        usual = majority(c.version for c in cells) if len(cells) >= 2 else None
+        columns.append(PodVersionColumn(
+            name=name, kinds=sorted({c.kind for c in cells}), vms=len(cells), usual=usual,
+            versions=sorted(counts, key=lambda v: (-counts[v], v)),
+            differs=len(set(shown)) > 1 or any(len(vs) > 1 for vs in shown),
+        ))
+    namespaces = sorted({s.namespace for vm in details for s in vm.services})
+    return PodVersionMatrix(namespace=namespace, namespaces=namespaces, columns=columns, rows=rows)
+
+
+# ---------------------------------------------------------------- hardware, VM by VM
+
+class HardwareRow(BaseModel):
+    """One VM's machine: what its node reports (None for a VM that is unreachable or not checked yet)."""
+
+    key: str
+    cluster_id: str
+    node: Optional[str] = None
+    name: str
+    status: Status
+    reason: Optional[str] = None
+    reachable: bool = False
+    checked_at: Optional[str] = None
+    server_version: Optional[str] = None  # the cluster's Kubernetes version (API server)
+    latency_ms: Optional[int] = None
+    metrics_available: bool = False
+    shared_cluster: bool = False  # other VMs are nodes of the same cluster
+    pods: int = 0  # pods on the VM now
+    node_info: Optional[NodeInfo] = None
+
+
+def hardware_rows(details: list[VMDetail]) -> list[HardwareRow]:
+    return [
+        HardwareRow(key=vm.key, cluster_id=vm.cluster_id, node=vm.node, name=vm.name, status=vm.status, reason=vm.reason,
+                    reachable=vm.reachable, checked_at=vm.checked_at, server_version=vm.server_version,
+                    latency_ms=vm.latency_ms, metrics_available=vm.metrics_available, shared_cluster=vm.shared_cluster,
+                    pods=vm.counts.pods, node_info=vm.node_info if vm.reachable else None)
+        for vm in sorted(details, key=lambda v: _natural(v.name))
+    ]
