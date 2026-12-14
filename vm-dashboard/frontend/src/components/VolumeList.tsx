@@ -117,6 +117,13 @@ export function VolumeList({ vmName, volumes, checkedAt, sharedCluster, canDelet
     }
   };
   const shownReleased = shown.filter((v) => v.phase === RELEASED);
+  /** "Only Released" also ticks them all (those the search matches), ready for Delete; unticking it unticks them. */
+  function showOnlyReleased(on: boolean) {
+    setOnlyReleased(on);
+    if (!canDelete) return;
+    const q = search.trim().toLowerCase();
+    setPicked(on ? new Set(released.filter((v) => !q || matches(v, q)).map((v) => v.name)) : new Set());
+  }
   const allPicked = shownReleased.length > 0 && shownReleased.every((v) => picked.has(v.name));
   const toggle = (name: string) =>
     setPicked((p) => {
@@ -208,8 +215,11 @@ export function VolumeList({ vmName, volumes, checkedAt, sharedCluster, canDelet
             Persistent Volumes <span className="count">{shown.length === volumes.length ? volumes.length : `${shown.length} of ${volumes.length}`}</span>
           </h2>
           {released.length > 0 && (
-            <label className="toggle" title="Volumes whose claim was deleted: they can be deleted">
-              <input type="checkbox" checked={onlyReleased} onChange={(e) => setOnlyReleased(e.target.checked)} />
+            <label
+              className="toggle"
+              title={canDelete ? "Show only the Released volumes (their claim was deleted) and tick them all for deleting" : "Show only the Released volumes (their claim was deleted)"}
+            >
+              <input type="checkbox" checked={onlyReleased} onChange={(e) => showOnlyReleased(e.target.checked)} />
               Only Released ({released.length})
             </label>
           )}

@@ -405,6 +405,16 @@ ${podFate(pod, owner)}`)) return;
   }
   const nsPods = namespace ? podsIn(namespace).length : 0;
 
+  /** A pod status picked in the strip filters the services list, so it shows the Services tab. From the volumes tab,
+   *  a click on the status already picked keeps it (it would otherwise clear the filter it is about to show). */
+  function pickPodStatus(w: StatusWord | null) {
+    if (tab !== "services") {
+      setTab("services");
+      if (w === null) return;
+    }
+    setPodStatus(w);
+  }
+
   const volumes = vm.volumes ?? [];
   const releasedVolumes = volumes.filter((v) => v.phase === "Released").length;
   /** Deletes Released PersistentVolumes (the tab asks "are you sure" and shows what happened). */
@@ -500,7 +510,7 @@ ${podFate(pod, owner)}`)) return;
       )}
 
       {/* The whole VM in one row, so the services list starts high on the page */}
-      {vm.node_info && <VMStrip key={vm.key} vm={vm} podSlices={podSlices} podStatus={podStatus} onPodStatus={setPodStatus} />}
+      {vm.node_info && <VMStrip key={vm.key} vm={vm} podSlices={podSlices} podStatus={podStatus} onPodStatus={pickPodStatus} />}
 
       {vm.reachable && (
         <div className="vm-tabs" role="tablist" aria-label="What to show">
