@@ -9,7 +9,7 @@
 <style>
 :root{
   /* the scene keeps its warm light look in every theme; everything over it uses the shared UltraCU tokens (../ui/tokens.css) */
-  --scene-floor:#efe7da; --scene-ink:#3b342c; --scene-muted:var(--ink-2); --side:360px;
+  --scene-floor:#efe7da; --scene-ink:#3b342c; --scene-muted:#6d6357; --side:360px;
 }
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%;overflow:hidden;background:var(--scene-floor);color:var(--ink);font-family:var(--font);-webkit-font-smoothing:antialiased}
@@ -23,7 +23,7 @@ button{font:inherit;color:inherit;cursor:pointer;border:none;background:none}
 .topbar{position:fixed;top:0;left:0;right:0;height:56px;display:flex;align-items:center;gap:14px;padding:0 20px;background:color-mix(in srgb,var(--surface) 88%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--hairline);z-index:5}
 .brand{display:flex;align-items:center;gap:10px;margin-right:auto}
 .logo{width:30px;height:30px;border-radius:var(--radius-sm);background:var(--accent);display:grid;place-items:center}
-.logo i{width:13px;height:9px;border-radius:3px;background:var(--surface)7f2;position:relative}
+.logo i{width:13px;height:9px;border-radius:3px;background:#fff7f2;position:relative}
 .logo i::before,.logo i::after{content:"";position:absolute;top:3px;width:3px;height:3px;border-radius:1px;background:var(--accent)}
 .logo i::before{left:3px}.logo i::after{right:3px}
 .brand b{font-size:18px;font-weight:700;letter-spacing:-.01em}
@@ -40,7 +40,7 @@ body.embedded .brand .logo,body.embedded #brand{display:none}
 @keyframes pulse{50%{box-shadow:0 0 0 7px rgba(255,122,89,.06)}}
 .clock{font-size:13px;color:var(--ink-3);font-variant-numeric:tabular-nums}
 .btn{padding:7px 12px;font-size:13px;font-weight:500;border-radius:999px;background:var(--surface);border:1px solid var(--hairline);transition:background .15s}
-.btn:hover{background:var(--surface)}
+.btn:hover{background:var(--surface-hover)}
 
 
 /* waiting for you: a counter in the top bar (hidden at 0) and, on click, the list */
