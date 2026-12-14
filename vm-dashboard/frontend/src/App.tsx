@@ -8,6 +8,7 @@ import { AddPage } from "./pages/AddPage";
 import { HardwarePage } from "./pages/Hardware";
 import { OverviewPage } from "./pages/Overview";
 import { PodVersionsPage } from "./pages/PodVersions";
+import { ReleaseVariablesPage } from "./pages/ReleaseVariables";
 import { SettingsPage } from "./pages/Settings";
 import { VMView } from "./pages/VMView";
 import { jobPending } from "./types";
@@ -76,7 +77,10 @@ export default function App() {
   const goBack = useInAppBack(hash);
   const now = useNow();
   useTheme(); // set for every tool in UltraCU's Settings › Appearance
-  const overview = usePolling(api.overview, 30_000);
+  // Every 30 s; every 5 s while something is under way whose outcome changes the page (a check, or a new kubeconfig
+  // being fetched for a VM that could not be reached), so the page shows it as soon as it is there.
+  const [busyBackend, setBusyBackend] = useState(false);
+  const overview = usePolling(api.overview, busyBackend ? 5_000 : 30_000);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [refreshError, setRefreshError] = useState<string | null>(null);
@@ -94,20 +98,26 @@ export default function App() {
   const onAdd = hash === "#/add";
   const onVersions = hash === "#/versions";
   const onHardware = hash === "#/hardware";
+  const onRelease = hash === "#/release-variables";
   const o = overview.data;
+  // VMs that could not be reached and get a new kubeconfig from Navify: Check all VMs is over, but they are checked
+  // again on their own once it arrives (minutes, up to 3 at a time)
+  const renewingVMs = (o?.vms ?? []).filter((v) => !v.reachable && v.kubeconfig_renewing).length;
+  const backendWorking = !!o && (o.running || o.checking.length > 0 || renewingVMs > 0);
+  useEffect(() => setBusyBackend(backendWorking), [backendWorking]);
   const activeKey = clusterId && node ? `${clusterId}/${node}` : null;
   const activeVM = o?.vms.find((v) => v.key === activeKey);
   // No VM yet (and not demo data): the home page is the Add VMs page, greeting. It stays while VMs come in, so
   // the progress of the ones still downloading does not vanish, until "Go to the dashboard" or another page.
   const firstRun = !!o && !o.demo && o.vms.length === 0;
-  const onHome = !onSettings && !onAdd && !onVersions && !onHardware && !clusterId;
+  const onHome = !onSettings && !onAdd && !onVersions && !onHardware && !onRelease && !clusterId;
   const [welcome, setWelcome] = useState(false);
   useEffect(() => {
     if (firstRun && onHome) setWelcome(true);
     if (!onHome) setWelcome(false);
   }, [firstRun, onHome]);
   const showWelcome = onHome && (firstRun || welcome);
-  const crumb = activeKey ? activeVM?.name ?? node : onSettings ? "Settings" : onAdd ? "Add VMs" : onVersions ? "Pod versions" : onHardware ? "Hardware" : null;
+  const crumb = activeKey ? activeVM?.name ?? node : onSettings ? "Settings" : onAdd ? "Add VMs" : onVersions ? "Pod versions" : onHardware ? "Hardware" : onRelease ? "Release variables" : null;
   const openAdd = () => (window.location.hash = "#/add");
   const reloadAll = () => {
     overview.reload();
@@ -173,6 +183,12 @@ export default function App() {
           <span className="check-info" title={o.last_run_at ?? ""}>
             <Clock size={15} aria-hidden />
             {o.running ? "Checking now…" : `Checked ${timeAgo(o.last_run_at, now)} · next in ${timeUntil(o.next_run_at, now)}`}
+          </span>
+        )}
+        {o && !showWelcome && !o.running && renewingVMs > 0 && (
+          <span className="check-info" title="These VMs could not be reached: their kubeconfig may have expired. Each is checked again on its own as soon as Navify gives a new one (this can take a few minutes); the page shows it then.">
+            <Loader2 size={15} className="spin" aria-hidden />
+            Getting new kubeconfigs for {renewingVMs} VM{renewingVMs > 1 ? "s" : ""}…
           </span>
         )}
         {/* the welcome page is the landing page: nothing to set or check yet, and adding VMs is the page itself */}
@@ -249,6 +265,8 @@ export default function App() {
             onJobs={navify.show}
             onAdded={reloadAll}
           />
+        ) : onRelease ? (
+          <ReleaseVariablesPage />
         ) : onHardware ? (
           <HardwarePage refreshKey={refreshKey + (o?.last_run_at ? Date.parse(o.last_run_at) : 0)} />
         ) : onVersions ? (

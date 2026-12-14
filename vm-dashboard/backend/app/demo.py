@@ -54,6 +54,7 @@ from .models import ClusterSnapshot
 from .podactions import FinishedKind, PodDeleteResult, why_not
 from .podlogs import TAIL_LINES, LogLines, LogsError, line_time
 from .store import Store
+from .volumes import VolumeDeleteResult, why_not as why_not_volume
 
 PROJECT = "autocu"
 NAMESPACE = "team-autocu"  # the team's namespace, as on the real VMs (the VM page shows it by default)
@@ -385,6 +386,47 @@ VMS = [
 ]
 (HEALTHY, REPUSHED, DISK_NOW, DISK_BEFORE, IDP_CRASH, REINSTALL, PREVIOUS, ROLLOUT, NO_CPU, MAINTENANCE, PLATFORM_ONLY,
  FORBIDDEN) = (vm.name for vm in VMS)
+
+
+# ---- PersistentVolumes (the VM page's Persistent Volumes tab), as OpenLens lists them on the real VMs.
+# (namespace, service) -> (claim name; {pod} is the pod's name, storage class, size). A StatefulSet's claim is
+# <template>-<pod>, a CloudNativePG database's is the pod's name, a Deployment's is one fixed name.
+LOCAL, OPENEBS = "local-path", "openebs-hostpath"
+VOLUMES: dict[tuple[str, str], tuple[str, str, str]] = {
+    (NAMESPACE, "configuration-management"): ("configuration-management-pv-storage", LOCAL, "1Mi"),
+    (NAMESPACE, "ultracu-prometheus-server"): ("ultracu-prometheus-server", LOCAL, "8Gi"),
+    (NAMESPACE, "rabbitmq-server"): ("persistence-{pod}", LOCAL, "10Gi"),
+    (NAMESPACE, "rabbitmq"): ("data-{pod}", LOCAL, "8Gi"),
+    (NAMESPACE, "valkey-primary"): ("valkey-data-{pod}", LOCAL, "8Gi"),
+    (NAMESPACE, "ultracu-loki"): ("storage-{pod}", LOCAL, "10Gi"),
+    (NAMESPACE, "ultracu-tempo"): ("storage-{pod}", LOCAL, "10Gi"),
+    (NAMESPACE, "autocu-pgsql-db"): ("{pod}", LOCAL, "20Gi"),
+    (NAMESPACE, "automation-system-management"): ("autocu-maintenance-pv-storage", LOCAL, "1Gi"),
+    (NAMESPACE, "auto-cu-development-loki"): ("storage-{pod}", LOCAL, "10Gi"),
+    (NAMESPACE, "auto-cu-development-tempo"): ("storage-{pod}", LOCAL, "10Gi"),
+    (RADID, "radid-postgresql"): ("{pod}", OPENEBS, "5Gi"),
+    (IAM, "idp-kc-pgsql"): ("{pod}", OPENEBS, "5Gi"),
+    (TOOL, "px01-rabbitmq"): ("data-{pod}", LOCAL, "8Gi"),
+    (TOOL, "rabbitmq"): ("data-{pod}", LOCAL, "8Gi"),
+    (LNIENV, "rabbitmq-ecs-server"): ("persistence-{pod}", OPENEBS, "10Gi"),
+    (LNIENV, "rhapsody-postgresql"): ("{pod}", OPENEBS, "5Gi"),
+    (OBS, "observability-loki"): ("storage-{pod}", OPENEBS, "10Gi"),
+    (MON, "kube-prometheus-stack-grafana"): ("kube-prometheus-stack-grafana", OPENEBS, "10Gi"),
+    (KERNEL, "kernel-edge-agent"): ("kernel-edge-agent-message-federation-volume-pvc", OPENEBS, "1Gi"),
+}
+# Volumes whose claim was deleted (a reinstall, a scaled-down StatefulSet) but whose reclaim policy kept them:
+# Released, they wait to be deleted by hand. (namespace, claim, storage class, size, days before the app started)
+RELEASED: dict[str, list[tuple[str, str, str, str, int]]] = {
+    REINSTALL: [(NAMESPACE, "autocu-pgsql-db-1", LOCAL, "20Gi", 2), (NAMESPACE, "persistence-rabbitmq-server-0", LOCAL, "10Gi", 2),
+                (NAMESPACE, "storage-ultracu-loki-0", LOCAL, "10Gi", 2)],
+    PREVIOUS: [(NAMESPACE, "data-rabbitmq-1", LOCAL, "8Gi", 41)],
+    IDP_CRASH: [(IAM, "idp-kc-pgsql-2", OPENEBS, "5Gi", 12)],
+    PLATFORM_ONLY: [(NAMESPACE, "ultracu-prometheus-server", LOCAL, "8Gi", 6),
+                    (NAMESPACE, "configuration-management-pv-storage", LOCAL, "1Mi", 6)],
+}
+# A Released volume the provisioner failed to clean up: Failed (reclaim policy Delete)
+FAILED_VOLUME = (ROLLOUT, NAMESPACE, "storage-ultracu-tempo-1", LOCAL, "10Gi",
+                 "error getting deleter volume plugin for volume \"{name}\": no deletable volume plugin matched")
 
 
 def demo_vm(name: str) -> DemoVM:
@@ -888,6 +930,54 @@ class _Builder:
             self.pod(s, f"{comp}-{node}", ("Node", node), K8S_VERSION, self.booted,
                      over={comp: {"restarts": restarts, "last": ("Error", 1)}} if restarts else None)
 
+    def volume(self, ns: str, claim: str, cls: str, size: str, created: datetime, phase: str = "Bound",
+               message: Optional[str] = None) -> dict:
+        """A PersistentVolume as local-path / openebs-hostpath provision it: a directory on this VM's disk."""
+        name = f"pvc-{uuid.uuid5(uuid.NAMESPACE_URL, f'{self.vm.name}/{ns}/{claim}/{created:%Y%m%d}')}"
+        if cls == LOCAL:
+            src = {"hostPath": {"path": f"/opt/local-path-provisioner/{name}_{ns}_{claim}", "type": "DirectoryOrCreate"}}
+        else:
+            src = {"local": {"path": f"/var/openebs/local/{name}"}}
+        pv = {
+            "metadata": {"name": name, "uid": str(uuid.uuid5(uuid.NAMESPACE_URL, f"{name}/uid")),
+                         "creationTimestamp": _iso(created),
+                         "annotations": {"pv.kubernetes.io/provisioned-by": "rancher.io/local-path" if cls == LOCAL
+                                         else "openebs.io/local"}},
+            "spec": {"capacity": {"storage": size}, "accessModes": ["ReadWriteOnce"], "storageClassName": cls,
+                     "persistentVolumeReclaimPolicy": "Retain" if phase == "Released" else "Delete",
+                     "volumeMode": "Filesystem", **src,
+                     "claimRef": {"kind": "PersistentVolumeClaim", "namespace": ns, "name": claim,
+                                  "uid": str(uuid.uuid5(uuid.NAMESPACE_URL, f"{name}/claim"))},
+                     "nodeAffinity": {"required": {"nodeSelectorTerms": [{"matchExpressions": [
+                         {"key": "kubernetes.io/hostname", "operator": "In", "values": [self.vm.node]}]}]}}},
+            "status": {"phase": phase},
+        }
+        if message:
+            pv["status"] |= {"phase": "Failed", "reason": "VolumeFailedDelete", "message": message.format(name=name)}
+            pv["spec"]["persistentVolumeReclaimPolicy"] = "Delete"
+        self.raw.volumes.append(pv)
+        return pv
+
+    def volumes(self) -> None:
+        """The volumes of the services this VM runs (each pod mounts its claim), and the ones left behind."""
+        made: set[tuple[str, str]] = set()
+        for s in services_of(self.vm):
+            want = VOLUMES.get((s.ns, s.name))
+            if not want:
+                continue
+            claim_of, cls, size = want
+            for p in self.by_workload.get((s.ns, s.name), []):
+                claim = claim_of.format(pod=p["metadata"]["name"])
+                p["spec"].setdefault("volumes", []).append({"name": "data", "persistentVolumeClaim": {"claimName": claim}})
+                if (s.ns, claim) not in made:
+                    made.add((s.ns, claim))
+                    self.volume(s.ns, claim, cls, size, self.installed + timedelta(minutes=len(made)))
+        for ns, claim, cls, size, days in RELEASED.get(self.vm.name, []):
+            self.volume(ns, claim, cls, size, self.t0 - timedelta(days=days + 30), "Released")
+        if self.vm.name == FAILED_VOLUME[0]:
+            _, ns, claim, cls, size, msg = FAILED_VOLUME
+            self.volume(ns, claim, cls, size, self.installed + timedelta(days=3), "Failed", msg)
+
     def finish(self) -> RawState:
         def is_ready(p: dict) -> bool:
             cs = p["status"].get("containerStatuses") or []
@@ -938,6 +1028,7 @@ def build_raw(vm: DemoVM, at: datetime, t0: datetime) -> RawState:
         elif s.kind == JOB:
             b.job(s, version)
     b.static_pods()
+    b.volumes()
 
     # ---- what every VM reports now and then
     up = (at - b.booted).total_seconds() / 60
@@ -1013,6 +1104,7 @@ class DemoFleet:
         self._vms = {vm.id: vm for vm in VMS}
         # pods deleted from the dashboard (fake: nothing is sent anywhere); they stay gone until the app restarts
         self._deleted: dict[str, set[tuple[str, str]]] = {}
+        self._deleted_volumes: dict[str, set[str]] = {}  # the same for PersistentVolumes, by name
         self._lock = threading.Lock()
 
     def refs(self, _settings: Optional[Settings] = None) -> list[ClusterRef]:
@@ -1022,8 +1114,11 @@ class DemoFleet:
         raw = build_raw(self._vms[vm_id], at, self.t0)
         with self._lock:
             gone = set(self._deleted.get(vm_id, ()))
+            gone_volumes = set(self._deleted_volumes.get(vm_id, ()))
         if gone:
             raw.pods = [p for p in raw.pods if (p["metadata"]["namespace"], p["metadata"]["name"]) not in gone]
+        if gone_volumes:
+            raw.volumes = [v for v in raw.volumes if v["metadata"]["name"] not in gone_volumes]
         return raw
 
     def delete_pods(self, ref: ClusterRef, settings: Settings, pods: list[tuple[str, str]],
@@ -1041,6 +1136,20 @@ class DemoFleet:
                     self._deleted.setdefault(ref.id, set()).add((ns, name))
             outcome, detail = reason or ("deleted", None)
             out.append(PodDeleteResult(namespace=ns, name=name, outcome=outcome, detail=detail))
+        return out
+
+    def delete_volumes(self, ref: ClusterRef, settings: Settings, names: list[str]) -> list[VolumeDeleteResult]:
+        """The demo's stand-in for volumes.delete_volumes: same checks, but it only hides the volumes."""
+        raw = self._raw(ref.id, utcnow())  # raises Unreachable for a VM that is down, like a real cluster
+        live = {v["metadata"]["name"]: v for v in raw.volumes}
+        out = []
+        for name in names:
+            reason = why_not_volume(live.get(name))
+            if reason is None:
+                with self._lock:
+                    self._deleted_volumes.setdefault(ref.id, set()).add(name)
+            outcome, detail = reason or ("deleted", None)
+            out.append(VolumeDeleteResult(name=name, outcome=outcome, detail=detail))
         return out
 
     def collect(self, ref: ClusterRef, settings: Settings, prev: Optional[ClusterSnapshot] = None,

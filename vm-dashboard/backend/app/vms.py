@@ -16,9 +16,10 @@ from pydantic import BaseModel, Field
 
 from .config import Settings
 from .health import classify_service, is_critical, split_by_namespace, unhealthy_parts, vm_status, worst
-from .models import ClusterSnapshot, Counts, NodeInfo, ServiceInfo, Status, KubeEvent
+from .models import ClusterSnapshot, Counts, NodeInfo, ServiceInfo, Status, KubeEvent, VolumeInfo
 from .recommendations import Recommendation
 from .versions import majority, most_common
+from .volumes import volumes_on
 
 NO_NODE = "_"  # URL placeholder for a cluster whose nodes are unknown (unreachable / not checked yet)
 DEFAULT_EVICTED_LIMIT = Settings.model_fields["evicted_unhealthy_count"].default
@@ -82,6 +83,7 @@ class VMSummary(BaseModel):
     # That file's renewal from Navify (only for files in the app's folder)
     kubeconfig_expires_at: Optional[str] = None  # when the kubeconfig stops working (it is renewed before)
     kubeconfig_renewing: bool = False
+    kubeconfig_rechecking: bool = False  # renewing: the new kubeconfig is written, the VM is checked again shortly
     kubeconfig_renew_error: Optional[str] = None  # the last renewal failed; it is tried again
     # the VM is unreachable, yet Navify confirmed its kubeconfig at this time (handed back the same, still valid one,
     # or a new one): the VM itself is unreachable, not the kubeconfig
@@ -107,6 +109,8 @@ class VMDetail(VMSummary):
     recommendations: list[Recommendation] = Field(default_factory=list)
     recommendations_error: Optional[str] = None
     can_delete_evicted: bool = False  # the VM page offers deleting its evicted pods (setting on, app on 127.0.0.1)
+    volumes: list[VolumeInfo] = Field(default_factory=list)  # PersistentVolumes on it (see volumes.volumes_on)
+    can_delete_volumes: bool = False  # the Persistent Volumes tab offers deleting Released volumes
 
 
 def _services_on(snap: ClusterSnapshot, node: str) -> list[ServiceInfo]:
@@ -232,6 +236,7 @@ def build_vm(snap: ClusterSnapshot, node: Optional[NodeInfo], detail: bool = Fal
         partial_errors=snap.partial_errors,
         duration_ms=snap.duration_ms,
         shared_cluster=not single,
+        volumes=volumes_on(snap.volumes, node.name, single),
     )
 
 
@@ -451,15 +456,25 @@ class HardwareRow(BaseModel):
     latency_ms: Optional[int] = None
     metrics_available: bool = False
     shared_cluster: bool = False  # other VMs are nodes of the same cluster
-    pods: int = 0  # pods on the VM now
+    pods: int = 0  # pods on the VM now, finished ones too
+    # Pods that hold a place on the node (all but Completed / Failed / Evicted): what counts against its pod capacity
+    pods_active: int = 0
+    pods_finished: int = 0  # Completed, Failed and Evicted pods that are still listed
     node_info: Optional[NodeInfo] = None
 
 
+FINISHED_PHASES = ("Succeeded", "Failed")  # an evicted pod is Failed
+
+
 def hardware_rows(details: list[VMDetail]) -> list[HardwareRow]:
-    return [
-        HardwareRow(key=vm.key, cluster_id=vm.cluster_id, node=vm.node, name=vm.name, status=vm.status, reason=vm.reason,
-                    reachable=vm.reachable, checked_at=vm.checked_at, server_version=vm.server_version,
-                    latency_ms=vm.latency_ms, metrics_available=vm.metrics_available, shared_cluster=vm.shared_cluster,
-                    pods=vm.counts.pods, node_info=vm.node_info if vm.reachable else None)
-        for vm in sorted(details, key=lambda v: _natural(v.name))
-    ]
+    rows = []
+    for vm in sorted(details, key=lambda v: _natural(v.name)):
+        phases = [p.phase for s in vm.services for p in s.pods]
+        finished = sum(ph in FINISHED_PHASES for ph in phases)
+        rows.append(HardwareRow(
+            key=vm.key, cluster_id=vm.cluster_id, node=vm.node, name=vm.name, status=vm.status, reason=vm.reason,
+            reachable=vm.reachable, checked_at=vm.checked_at, server_version=vm.server_version,
+            latency_ms=vm.latency_ms, metrics_available=vm.metrics_available, shared_cluster=vm.shared_cluster,
+            pods=vm.counts.pods, pods_active=len(phases) - finished, pods_finished=finished,
+            node_info=vm.node_info if vm.reachable else None))
+    return rows

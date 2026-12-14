@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import type { EditableSettings, SettingsView } from "../types";
 
-type NumberKey = Exclude<keyof EditableSettings, "exclude_namespaces" | "critical_namespaces" | "display_names" | "allow_deleting_evicted_pods">;
+type NumberKey = Exclude<keyof EditableSettings, "exclude_namespaces" | "critical_namespaces" | "display_names" | "allow_deleting_evicted_pods" | "allow_deleting_released_volumes">;
 
 /** Every number setting is a choice between a few sensible values. */
 const CHOICES: { key: NumberKey; label: string; hint: string; options: number[]; format: (n: number) => string }[] = [
@@ -65,6 +65,7 @@ export function SettingsPage({ onSaved }: Props) {
     const out: Partial<EditableSettings> = {};
     for (const c of CHOICES) if (draft[c.key] !== view.values[c.key]) (out as Record<string, number>)[c.key] = draft[c.key];
     if (draft.allow_deleting_evicted_pods !== view.values.allow_deleting_evicted_pods) out.allow_deleting_evicted_pods = draft.allow_deleting_evicted_pods;
+    if (draft.allow_deleting_released_volumes !== view.values.allow_deleting_released_volumes) out.allow_deleting_released_volumes = draft.allow_deleting_released_volumes;
     if (!sameList(draft.exclude_namespaces, view.values.exclude_namespaces)) out.exclude_namespaces = draft.exclude_namespaces;
     if (!sameList(draft.critical_namespaces, view.values.critical_namespaces)) out.critical_namespaces = draft.critical_namespaces;
     const renamed = view.clusters.filter((c) => (names[c.id] ?? "").trim() !== c.display_name);
@@ -138,7 +139,7 @@ export function SettingsPage({ onSaved }: Props) {
                 <div className="setting-text">
                   <strong>Deleting pods</strong>
                   <span className="muted">
-                    The VM page can delete pods, as OpenLens can: finished ones (evicted, succeeded or failed) for one service or the whole VM, one chosen pod, or every pod of a namespace. It is the only change the dashboard makes on a cluster; turn it off to keep the dashboard read-only.
+                    The VM page can delete pods, as OpenLens can: finished ones (evicted, succeeded or failed) for one service or the whole VM, one chosen pod, or every pod of a namespace. With deleting Released volumes (below), the only changes the dashboard makes on a cluster; turn it off to keep the dashboard read-only.
                     {view.demo && " With demo data nothing is really deleted."}
                   </span>
                 </div>
@@ -148,6 +149,23 @@ export function SettingsPage({ onSaved }: Props) {
                   options={[1, 0]}
                   format={(n) => (n ? "Allowed" : "Off")}
                   onChange={(n) => setDraft({ ...draft, allow_deleting_evicted_pods: n === 1 })}
+                />
+              </div>
+              <div className="setting-row">
+                <div className="setting-text">
+                  <strong>Deleting Released volumes</strong>
+                  <span className="muted">
+                    The Persistent Volumes tab of a VM page can delete volumes whose status is Released (their claim was deleted), each only if it still is. Only the PersistentVolume goes: with reclaim policy Retain its data stays on the disk.
+                    {!draft.allow_deleting_evicted_pods && " Off while deleting pods is off."}
+                    {view.demo && " With demo data nothing is really deleted."}
+                  </span>
+                </div>
+                <Choice
+                  label="Deleting Released volumes"
+                  value={draft.allow_deleting_released_volumes && draft.allow_deleting_evicted_pods ? 1 : 0}
+                  options={[1, 0]}
+                  format={(n) => (n ? "Allowed" : "Off")}
+                  onChange={(n) => setDraft({ ...draft, allow_deleting_released_volumes: n === 1 })}
                 />
               </div>
             </div>

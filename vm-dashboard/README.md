@@ -17,13 +17,31 @@ every pod of a namespace), when you ask it to.
   (`default_namespace`, `team-autocu`; pick another in the dropdown). Each cell lists every version that service's pods
   run on that VM, so a rollout in progress shows both versions; a version in amber is not the one most VMs run.
   **Only differences** keeps the services whose version is not the same everywhere. Search by VM or service name.
+  **Services** opens a list of every service of the namespace: click one to hide or show its column (filter the list,
+  hide or show all at once); the choice is kept for each namespace.
 - **Hardware** (button on the main page): one row per VM, its machine as the node reports it, in column groups:
   *Machine* (node, roles, instance type, region, zone, IPs, hostname), *CPU* and *Memory* (total, allocatable, in use,
-  usage), *Disk* (ephemeral storage, allocatable), *Pods* (running, capacity, used, GPUs), *System* (architecture, OS,
+  usage), *Disk* (ephemeral storage, allocatable), *Pods* (active, finished, capacity, used, GPUs; finished pods
+  take no place on the node, so *used* counts active ones), *System* (architecture, OS,
   OS image, kernel, container runtime), *Kubernetes* (kubelet and API server versions, API latency, node age,
   schedulable, taints, conditions) and *Identity* (machine ID, system UUID, boot ID). A spec in amber (cores, memory,
   kernel, runtime...) differs from what most VMs have. Tick which groups to show, keep **Only differences**, sort by any
-  column, search any value, or download what is shown as **CSV**.
+  column and search any value.
+- **Release variables** (a slim panel on the main page, under Cluster health, read when the page opens; **Details**
+  opens the full page): the ACU and Language Pack versions and dates of each release, read
+  from the variable group `nxa-vnv-release-variables` in Azure DevOps (Pipelines › Library). One row per release, one
+  column per variable under its display name (the variable's own name is under each value). It uses the Azure DevOps
+  connection on the Home page, whose token needs **Variable Groups (Read)**; when it is missing, refused or lacks that
+  scope the page says so. A read is kept for 5 minutes (**Read again** reads at once); **Open in Azure DevOps** opens
+  the group. Secret variables show as *secret*: Azure DevOps never gives out their values. Which variables, and their
+  display names, are set by `release_variables`. CSV and Excel exports as below. With `--demo` only the VMs are
+  made up: this page still reads the real group from Azure DevOps.
+- **Exports** (both views): **CSV** is the table as shown. **Excel + charts** is a workbook of what is shown: the table
+  (an Excel table with a filter on each column, amber where the page is amber, numbers as numbers), a summary, and
+  native Excel charts on a *Charts* sheet. Pod versions adds *Services* (how many VMs run the most common version,
+  another one or none) and *Versions* (each version and its VMs), charted per service. Hardware adds *Specs* (what most
+  VMs have and which differ) and *Capacity and usage*, charted as usage (%), CPU cores, memory and disk, and pods
+  against capacity. The workbook is built by the app itself (no add-on needed).
 - **Workloads without pods:** a workload that has no pods at all is not listed, not counted among the VM's
   services and does not affect the VM's status (OpenLens shows no pod for it either). That covers workloads
   scaled to 0 (`kubectl scale --replicas=0`), DaemonSets that fit no node, CronJobs with no runs left, and
@@ -103,6 +121,17 @@ every pod of a namespace), when you ask it to.
   started again by it, while a pod that nothing manages is gone for good; the "Are you sure?" says which. The
   namespace itself and everything else in it stay. They are removed with an Eviction too, so a
   PodDisruptionBudget can refuse a running pod (the page says so). Same setting as above.
+- **Persistent Volumes:** a VM page has two tabs under its summary strip: **Services** and **Persistent Volumes**.
+  The second lists the cluster's PersistentVolumes as OpenLens does under Storage: name, storage class, capacity,
+  claim, reclaim policy, age and status (Bound, Available, Released, Failed, Pending), with the folder on the VM's
+  disk under each name, search, sorting and CSV / Excel export. On a cluster of several VMs, a local volume
+  (local-path, openebs-hostpath) shows on the VM it lives on, and one any node can use shows on each VM. The tab
+  says how many volumes are **Released**: their claim was deleted, but their reclaim policy (Retain) kept them, and
+  nothing can use them again. Tick them (the box in the header ticks all) and **Delete N volumes**; an "Are you
+  sure?" lists them first. Each is read again just before and deleted only if it is still Released (the request
+  carries its uid); volumes in any other state are never deleted. Only the PersistentVolume goes: with Retain the
+  data stays in its folder until you remove it. With `--demo` the volumes are hidden until the app restarts. Turn
+  it off with `allow_deleting_released_volumes: false` (`allow_deleting_evicted_pods: false` turns it off too).
 - **History:** every check is kept in SQLite (`data/dashboard.db`) for 7 days; each VM page's recent changes
   come from it.
 
@@ -306,7 +335,8 @@ Copy `config.example.yaml` to `config.yaml`. Every setting is optional.
 | `usage_warning_percent` | 90 | A VM above this CPU or memory % is flagged |
 | `critical_namespaces` | `team-autocu` | Problems with pods in these namespaces make a VM Unhealthy; problems anywhere else only make it Warning. Empty: every namespace counts |
 | `evicted_unhealthy_count` | 10 | A VM with this many evicted pods or more in `critical_namespaces` is Unhealthy |
-| `allow_deleting_evicted_pods` | true | The VM page can delete pods: finished ones (evicted, succeeded or failed, per service or the whole VM), one chosen pod, or every pod of a namespace. `false` keeps the app read-only |
+| `allow_deleting_evicted_pods` | true | The VM page can delete pods: finished ones (evicted, succeeded or failed, per service or the whole VM), one chosen pod, or every pod of a namespace. `false` keeps the app read-only (no volumes are deleted either) |
+| `allow_deleting_released_volumes` | true | The Persistent Volumes tab can delete volumes whose status is Released. Only the PersistentVolume is deleted, not its data. Needs `allow_deleting_evicted_pods` too |
 | `navify_api_url` | `https://api.eu1-dev.anywhere.navify.com` | The Navify API used by **+ Add VM** |
 | `navify_oidc_issuer_url`, `navify_oidc_client_id` | `…/auth`, `edge-k8s-api` | The login used to sign in to that API (through kubelogin) |
 | `navify_name_filters` | `ch-vm-`, `tr-ist-` | Only Navify edges whose name contains one of these are listed |
@@ -316,6 +346,8 @@ Copy `config.example.yaml` to `config.yaml`. Every setting is optional.
 | `recommendations_file` | `recommendations.yaml` | The advice shown under What to do |
 | `default_namespace` | `team-autocu` | The namespace the VM page's service list starts on. A VM without it starts on all namespaces |
 | `key_versions` | Software Version: `automation-system-management`, Language Pack Version: `static-content-server` | Versions shown at the top of each VM page: a label and the service (by name) whose version it is. Flagged in amber when most VMs run another version |
+| `release_variable_group` | `nxa-vnv-release-variables` | The Azure DevOps variable group (Pipelines › Library) the Release variables page reads, in the project of the Azure DevOps connection |
+| `release_variables` | v1.1 and v1.2: ACU version, ACU date, LP version, LP date | What the Release variables page shows: release → display name → the variable's name in the group |
 
 The kubeconfig list is re-read on every check, so a new file in `kubeconfigs/` shows up at the next
 check. You still need to restart the app after changing `config.yaml`.
@@ -402,12 +434,16 @@ its own buttons on the VM page).
 
 The check only reads (`get`/`list`): nodes, pods, events, ReplicaSets, Deployments, StatefulSets,
 DaemonSets, Jobs and CronJobs, plus `metrics.k8s.io` for usage. If your user can't list something
-(for example cluster-wide events), that cluster shows a note and the rest still works.
+(for example cluster-wide events), that cluster shows a note and the rest still works. The Persistent Volumes tab
+also lists `persistentvolumes` (cluster-wide); without that, the VM shows a note and the tab is empty.
 
 Pod logs need `get` on `pods/log` in the pod's namespace, as in OpenLens; without it the logs panel says so.
 
 Deleting pods also needs `create` on `pods/eviction` in their namespace, the same permission OpenLens'
 **Remove** uses for pods (and `get` on pods, which the check already uses). Without it the page says which pods could not be deleted and why; nothing else is affected.
+
+Deleting Released volumes needs `get` and `delete` on `persistentvolumes` (cluster-wide), as OpenLens'
+**Remove** on a volume. Without it the tab says which volumes could not be deleted and why.
 
 ## Command line
 

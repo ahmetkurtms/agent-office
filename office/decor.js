@@ -20,10 +20,10 @@ function canvas(w, h) {
 function seeded(s) { let h = 2166136261; for (const ch of s) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return () => ((h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0) / 4294967296); }
 
 /* ---------- rug ---------- */
-function rugTexture(colors, r) {
+function rugTe0]; x.fillRect(0, 0, 512, 256);
+  x.fillStyle = cxture(colors, r) {
   const { x, t } = canvas(512, 256);
-  x.fillStyle = colors[0]; x.fillRect(0, 0, 512, 256);
-  x.fillStyle = colors[1]; x.fillRect(14, 14, 484, 228);
+  x.fillStyle = colors[olors[1]; x.fillRect(14, 14, 484, 228);
   x.fillStyle = colors[0]; x.fillRect(26, 26, 460, 204);
   const diamond = (cx, cy, w, h, c) => { x.fillStyle = c; x.beginPath(); x.moveTo(cx, cy - h); x.lineTo(cx + w, cy); x.lineTo(cx, cy + h); x.lineTo(cx - w, cy); x.fill(); };
   for (let i = 0; i < 5; i++) {

@@ -168,6 +168,30 @@ class KubeEvent(BaseModel):
     last_seen: Optional[str] = None
 
 
+class VolumeInfo(BaseModel):
+    """A PersistentVolume (cluster-wide, like OpenLens' Storage > Persistent Volumes list)."""
+
+    name: str
+    uid: Optional[str] = None
+    phase: str = "Unknown"  # what Kubernetes reports: Bound | Available | Released | Failed | Pending
+    status: Status = "healthy"  # Released/Pending: warning, Failed: unhealthy (shown only: the VM's status ignores it)
+    storage_class: Optional[str] = None
+    capacity: Optional[str] = None  # as written, e.g. 8Gi
+    capacity_bytes: Optional[float] = None
+    access_modes: list[str] = Field(default_factory=list)  # ReadWriteOnce ...
+    reclaim_policy: Optional[str] = None  # Delete | Retain | Recycle
+    volume_mode: Optional[str] = None  # Filesystem | Block
+    claim_namespace: Optional[str] = None  # the PersistentVolumeClaim it is (or was, when Released) bound to
+    claim_name: Optional[str] = None
+    node: Optional[str] = None  # the node it lives on (local volumes: its node affinity); None: any node
+    source: Optional[str] = None  # hostPath | local | csi:<driver> | nfs ...
+    path: Optional[str] = None  # where the data is: a directory on the node, an NFS export ...
+    created_at: Optional[str] = None
+    reason: Optional[str] = None
+    message: Optional[str] = None
+    used_by: list[str] = Field(default_factory=list)  # pods (namespace/name) that mount its claim
+
+
 class Counts(BaseModel):
     nodes: int = 0
     nodes_unhealthy: int = 0
@@ -203,6 +227,7 @@ class ClusterSnapshot(BaseModel):
     services: list[ServiceInfo] = Field(default_factory=list)
     events: list[KubeEvent] = Field(default_factory=list)
     namespaces: list[str] = Field(default_factory=list)  # every namespace of the cluster (minus excluded ones)
+    volumes: list[VolumeInfo] = Field(default_factory=list)  # PersistentVolumes
 
 
 class Change(BaseModel):
