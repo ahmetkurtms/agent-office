@@ -507,8 +507,11 @@ def classify_node(
     if spec.get("unschedulable") and status == "healthy":
         reason = "Cordoned"
 
-    ip = next((a.get("address") for a in st.get("addresses") or [] if a.get("type") == "InternalIP"), None)
+    addresses = st.get("addresses") or []
+    ip = next((a.get("address") for a in addresses if a.get("type") == "InternalIP"), None)
     info = st.get("nodeInfo") or {}
+    cap = st.get("capacity") or {}
+    pods_alloc = (st.get("allocatable") or {}).get("pods") or cap.get("pods")
     return NodeInfo(
         name=meta.get("name", "?"),
         status=status,
@@ -528,4 +531,23 @@ def classify_node(
         memory_usage_bytes=mem_use,
         cpu_percent=cpu_pct,
         memory_percent=mem_pct,
+        hostname=next((a.get("address") for a in addresses if a.get("type") == "Hostname"), None)
+        or labels.get("kubernetes.io/hostname"),
+        external_ip=next((a.get("address") for a in addresses if a.get("type") == "ExternalIP"), None),
+        architecture=info.get("architecture") or labels.get("kubernetes.io/arch"),
+        operating_system=info.get("operatingSystem") or labels.get("kubernetes.io/os"),
+        kernel_version=info.get("kernelVersion"),
+        container_runtime=info.get("containerRuntimeVersion"),
+        machine_id=info.get("machineID") or None,
+        system_uuid=info.get("systemUUID") or None,
+        boot_id=info.get("bootID") or None,
+        instance_type=labels.get("node.kubernetes.io/instance-type") or labels.get("beta.kubernetes.io/instance-type"),
+        zone=labels.get("topology.kubernetes.io/zone") or labels.get("failure-domain.beta.kubernetes.io/zone"),
+        region=labels.get("topology.kubernetes.io/region") or labels.get("failure-domain.beta.kubernetes.io/region"),
+        cpu_total_millicores=cpu_millicores(cap.get("cpu")),
+        memory_total_bytes=parse_quantity(cap.get("memory")),
+        disk_allocatable_bytes=parse_quantity((st.get("allocatable") or {}).get("ephemeral-storage")),
+        pods_capacity=int(pods_alloc) if str(pods_alloc or "").isdigit() else None,
+        hugepages={k: str(v) for k, v in cap.items() if k.startswith("hugepages-")},
+        gpus={k: str(v) for k, v in cap.items() if "/" in k and "gpu" in k.lower()},
     )

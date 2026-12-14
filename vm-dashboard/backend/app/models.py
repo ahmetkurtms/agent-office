@@ -133,6 +133,26 @@ class NodeInfo(BaseModel):
     cpu_percent: Optional[float] = None
     memory_percent: Optional[float] = None
     pod_count: int = 0
+    # Hardware and system details, as the node reports them (status.nodeInfo, capacity, well-known labels).
+    # Optional so that checks stored before they were collected still load.
+    hostname: Optional[str] = None
+    external_ip: Optional[str] = None
+    architecture: Optional[str] = None  # amd64 | arm64 ...
+    operating_system: Optional[str] = None  # linux | windows
+    kernel_version: Optional[str] = None
+    container_runtime: Optional[str] = None  # e.g. containerd://2.0.6
+    machine_id: Optional[str] = None
+    system_uuid: Optional[str] = None
+    boot_id: Optional[str] = None
+    instance_type: Optional[str] = None  # node.kubernetes.io/instance-type
+    zone: Optional[str] = None  # topology.kubernetes.io/zone
+    region: Optional[str] = None  # topology.kubernetes.io/region
+    cpu_total_millicores: Optional[float] = None  # capacity: every core of the machine (cpu_capacity_millicores is allocatable)
+    memory_total_bytes: Optional[float] = None  # capacity (memory_capacity_bytes is what pods may use)
+    disk_allocatable_bytes: Optional[float] = None  # ephemeral storage pods may use
+    pods_capacity: Optional[int] = None  # how many pods the node takes (allocatable)
+    hugepages: dict[str, str] = Field(default_factory=dict)  # e.g. hugepages-2Mi -> 0, when the node reports any
+    gpus: dict[str, str] = Field(default_factory=dict)  # extended resources such as nvidia.com/gpu -> 1
 
 
 class KubeEvent(BaseModel):

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { jobPending } from "./types";
-import type { AddKubeconfigResult, Change, DeletePodsResult, EditableSettings, FinishedKind, HistoryPoint, KubeconfigCheck, LogLines, NavifyEdges, NavifyJob, NavifyStatus, Overview, SettingsView, VMDetail } from "./types";
+import type { AddKubeconfigResult, Change, DeletePodsResult, EditableSettings, FinishedKind, HardwareRow, HistoryPoint, KubeconfigCheck, LogLines, NavifyEdges, NavifyJob, NavifyStatus, Overview, PodVersionMatrix, SettingsView, VMDetail } from "./types";
 
 /** A failed request: the backend's message, and its HTTP status (401 when Navify refused the token...). */
 export class ApiError extends Error {
@@ -39,6 +39,11 @@ export const api = {
   navifyStart: (edges: { id: string; name: string }[]) => request<NavifyJob[]>("/api/navify/jobs", json({ edges })),
   navifyClearFinished: () => request<NavifyJob[]>("/api/navify/jobs", { ...json({}), method: "DELETE" }),
   overview: () => request<Overview>("/api/overview"),
+  /** Every VM's machine: CPU, memory, disk, pod capacity, OS, kernel, runtime and IDs, as its node reports them. */
+  hardware: () => request<HardwareRow[]>("/api/hardware"),
+  /** Every VM against every service of a namespace (default: the config's default_namespace): its pods' versions. */
+  podVersions: (namespace?: string) =>
+    request<PodVersionMatrix>(`/api/pod-versions${namespace ? `?namespace=${encodeURIComponent(namespace)}` : ""}`),
   vm: (clusterId: string, node: string) =>
     request<VMDetail>(`/api/vms/${encodeURIComponent(clusterId)}/${encodeURIComponent(node)}`),
   clusterChanges: (id: string) => request<Change[]>(`/api/clusters/${encodeURIComponent(id)}/changes?limit=300`),
