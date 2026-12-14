@@ -916,3 +916,51 @@ button.chip:hover { background: var(--surface-hover); }
 .picker-list button:not(.on) .picker-name { text-decoration: line-through; text-decoration-color: var(--hairline-strong); }
 .picker-hint { flex: none; font-variant-numeric: tabular-nums; }
 .picker-empty { padding: 10px; }
+
+/* ---------- release variables: releases (rows) x variables (columns) ---------- */
+.rv-table { width: 100%; }
+.rv-table tbody tr { cursor: default; }
+.rv-table thead th { min-width: 170px; }
+.rv-table .rv-release { font-size: 16px; font-weight: 700; }
+.rv-cell { display: inline-flex; flex-direction: column; align-items: center; gap: 3px; }
+.rv-value { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.rv-name { font-size: 12px; color: var(--ink-3); font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+.rv-cell .muted svg { vertical-align: -2px; }
+
+/* ---------- release variables on the main page: one slim panel, two short rows ---------- */
+.rv-strip { display: flex; align-items: center; gap: 28px; padding: 10px 22px; }
+.rv-strip > .panel-title { flex: none; }
+.rv-strip-body { flex: 1; min-width: 0; overflow-x: auto; }
+.rv-details { flex: none; display: inline-flex; align-items: center; gap: 2px; font-size: 14px; }
+.rv-mini { border-collapse: collapse; font-size: 14px; }
+.rv-mini th, .rv-mini td { padding: 2px 16px; text-align: left; white-space: nowrap; }
+.rv-mini th:first-child, .rv-mini td:first-child { padding-left: 0; }
+.rv-mini thead th { font-size: 12px; font-weight: 600; color: var(--ink-3); }
+.rv-mini tbody th { font-weight: 700; }
+.rv-mini td { font-weight: 500; font-variant-numeric: tabular-nums; }
+.rv-mini svg { vertical-align: -2px; }
+
+/* ---------- VM page tabs: Services | Persistent Volumes ---------- */
+.vm-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--hairline); margin-bottom: -4px; }
+.vm-tabs button {
+  display: inline-flex; align-items: center; gap: 8px; border: none; background: none; cursor: pointer;
+  padding: 8px 14px 9px; font-size: 15px; font-weight: 600; color: var(--ink-2);
+  border-bottom: 2px solid transparent; margin-bottom: -1px;
+}
+.vm-tabs button:hover { color: var(--ink); }
+.vm-tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+.vm-tabs .tab-count { font-size: 13px; font-weight: 500; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.vm-tabs .tab-flag { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; color: var(--warning-ink); background: color-mix(in srgb, var(--warning) 18%, transparent); }
+
+/* ---------- Persistent Volumes table ---------- */
+.pvol-table { min-width: 1000px; }
+.pvol-table th.num, .pvol-table td.num { text-align: right; }
+.pvol-table th.num button { flex-direction: row-reverse; }
+.pvol-table .pvol-check { text-align: center; padding-left: 8px; padding-right: 8px; }
+.pvol-table .pvol-check input { accent-color: var(--accent); width: 16px; height: 16px; cursor: pointer; }
+.pvol-table tbody tr:hover td { background: var(--surface-hover); }
+.pvol-table tbody tr.picked td { background: var(--accent-soft); }
+.pvol-name { display: block; font-weight: 600; font-size: 13px; }
+.pvol-path, .pvol-sub { display: block; font-size: 12px; color: var(--ink-3); overflow-wrap: anywhere; }
+.pvol-table .pvol-path { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pvol-gone { text-decoration: line-through; text-decoration-color: var(--ink-3); color: var(--ink-2); }

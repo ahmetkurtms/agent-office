@@ -10,6 +10,7 @@ import { adviceForPod, flatten, podForAdvice, vmAdvice, VMAdviceDrawer } from ".
 import { type ListedPod, PodList, ServiceList, sortServices, SVC_SORT_KEYS, svcDefaultDir, type SortDir, type SvcSortKey } from "../components/ServiceList";
 import { StatusBadge } from "../components/StatusBadge";
 import { VMStrip } from "../components/VMStrip";
+import { VolumeList } from "../components/VolumeList";
 import { usePersistent } from "../hooks";
 import { finishedKind, podText, podTone, podWord, SEVERITY, type StatusWord, timeAgo, WORD_TONE } from "../format";
 import { type DeletePodsResult, type FinishedKind, type PodDeleteResult, type PodInfo, type Recommendation, type ServiceInfo, type VMSummary } from "../types";
@@ -102,6 +103,8 @@ export function VMView({ clusterId, node, openPod, defaultNamespace, refreshKey,
     }
   };
   const [podStatus, setPodStatus] = useState<StatusWord | null>(null);
+  // the tab under the VM's strip: its services (and pods), or its PersistentVolumes. Kept while moving between VMs.
+  const [tab, setTab] = useState<"services" | "volumes">("services");
   const [selected, setSelected] = useState<PodInfo | null>(null);
   const [logsPod, setLogsPod] = useState<PodInfo | null>(null); // the pod whose logs are open at the bottom
   const [vmAdviceOpen, setVmAdviceOpen] = useState(false);
@@ -402,6 +405,17 @@ ${podFate(pod, owner)}`)) return;
   }
   const nsPods = namespace ? podsIn(namespace).length : 0;
 
+  const volumes = vm.volumes ?? [];
+  const releasedVolumes = volumes.filter((v) => v.phase === "Released").length;
+  /** Deletes Released PersistentVolumes (the tab asks "are you sure" and shows what happened). */
+  async function deleteVolumes(names: string[]) {
+    const r = await api.deleteVolumes(clusterId, node, names);
+    await detail.reload();
+    changes.reload();
+    onChanged();
+    return r;
+  }
+
   return (
     <>
       <section className={`vm-header s-${vm.status}`}>
@@ -489,6 +503,36 @@ ${podFate(pod, owner)}`)) return;
       {vm.node_info && <VMStrip key={vm.key} vm={vm} podSlices={podSlices} podStatus={podStatus} onPodStatus={setPodStatus} />}
 
       {vm.reachable && (
+        <div className="vm-tabs" role="tablist" aria-label="What to show">
+          <button type="button" role="tab" aria-selected={tab === "services"} onClick={() => setTab("services")}>
+            Services <span className="tab-count">{listed.length}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "volumes"}
+            onClick={() => setTab("volumes")}
+            title="The VM's PersistentVolumes, as OpenLens lists them under Storage"
+          >
+            Persistent Volumes <span className="tab-count">{volumes.length}</span>
+            {releasedVolumes > 0 && <span className="tab-flag">{releasedVolumes} Released</span>}
+          </button>
+        </div>
+      )}
+
+      {vm.reachable && tab === "volumes" && (
+        <VolumeList
+          key={`${vm.key}/volumes`} // not vm.key: the VMStrip beside it has that key
+          vmName={vm.name}
+          volumes={volumes}
+          checkedAt={vm.checked_at}
+          sharedCluster={vm.shared_cluster}
+          canDelete={!!vm.can_delete_volumes}
+          onDelete={deleteVolumes}
+        />
+      )}
+
+      {vm.reachable && tab === "services" && (
         <section style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           {/* two fixed rows: what the search or a tick changes (the namespace, its delete button, the count) never
               moves the search box while you type in it */}

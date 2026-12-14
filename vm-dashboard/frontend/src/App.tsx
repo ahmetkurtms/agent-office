@@ -8,6 +8,7 @@ import { AddPage } from "./pages/AddPage";
 import { HardwarePage } from "./pages/Hardware";
 import { OverviewPage } from "./pages/Overview";
 import { PodVersionsPage } from "./pages/PodVersions";
+import { ReleaseVariablesPage } from "./pages/ReleaseVariables";
 import { SettingsPage } from "./pages/Settings";
 import { VMView } from "./pages/VMView";
 import { jobPending } from "./types";
@@ -97,6 +98,7 @@ export default function App() {
   const onAdd = hash === "#/add";
   const onVersions = hash === "#/versions";
   const onHardware = hash === "#/hardware";
+  const onRelease = hash === "#/release-variables";
   const o = overview.data;
   // VMs that could not be reached and get a new kubeconfig from Navify: Check all VMs is over, but they are checked
   // again on their own once it arrives (minutes, up to 3 at a time)
@@ -108,14 +110,14 @@ export default function App() {
   // No VM yet (and not demo data): the home page is the Add VMs page, greeting. It stays while VMs come in, so
   // the progress of the ones still downloading does not vanish, until "Go to the dashboard" or another page.
   const firstRun = !!o && !o.demo && o.vms.length === 0;
-  const onHome = !onSettings && !onAdd && !onVersions && !onHardware && !clusterId;
+  const onHome = !onSettings && !onAdd && !onVersions && !onHardware && !onRelease && !clusterId;
   const [welcome, setWelcome] = useState(false);
   useEffect(() => {
     if (firstRun && onHome) setWelcome(true);
     if (!onHome) setWelcome(false);
   }, [firstRun, onHome]);
   const showWelcome = onHome && (firstRun || welcome);
-  const crumb = activeKey ? activeVM?.name ?? node : onSettings ? "Settings" : onAdd ? "Add VMs" : onVersions ? "Pod versions" : onHardware ? "Hardware" : null;
+  const crumb = activeKey ? activeVM?.name ?? node : onSettings ? "Settings" : onAdd ? "Add VMs" : onVersions ? "Pod versions" : onHardware ? "Hardware" : onRelease ? "Release variables" : null;
   const openAdd = () => (window.location.hash = "#/add");
   const reloadAll = () => {
     overview.reload();
@@ -263,6 +265,8 @@ export default function App() {
             onJobs={navify.show}
             onAdded={reloadAll}
           />
+        ) : onRelease ? (
+          <ReleaseVariablesPage />
         ) : onHardware ? (
           <HardwarePage refreshKey={refreshKey + (o?.last_run_at ? Date.parse(o.last_run_at) : 0)} />
         ) : onVersions ? (

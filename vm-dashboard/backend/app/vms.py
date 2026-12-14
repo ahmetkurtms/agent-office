@@ -16,9 +16,10 @@ from pydantic import BaseModel, Field
 
 from .config import Settings
 from .health import classify_service, is_critical, split_by_namespace, unhealthy_parts, vm_status, worst
-from .models import ClusterSnapshot, Counts, NodeInfo, ServiceInfo, Status, KubeEvent
+from .models import ClusterSnapshot, Counts, NodeInfo, ServiceInfo, Status, KubeEvent, VolumeInfo
 from .recommendations import Recommendation
 from .versions import majority, most_common
+from .volumes import volumes_on
 
 NO_NODE = "_"  # URL placeholder for a cluster whose nodes are unknown (unreachable / not checked yet)
 DEFAULT_EVICTED_LIMIT = Settings.model_fields["evicted_unhealthy_count"].default
@@ -108,6 +109,8 @@ class VMDetail(VMSummary):
     recommendations: list[Recommendation] = Field(default_factory=list)
     recommendations_error: Optional[str] = None
     can_delete_evicted: bool = False  # the VM page offers deleting its evicted pods (setting on, app on 127.0.0.1)
+    volumes: list[VolumeInfo] = Field(default_factory=list)  # PersistentVolumes on it (see volumes.volumes_on)
+    can_delete_volumes: bool = False  # the Persistent Volumes tab offers deleting Released volumes
 
 
 def _services_on(snap: ClusterSnapshot, node: str) -> list[ServiceInfo]:
@@ -233,6 +236,7 @@ def build_vm(snap: ClusterSnapshot, node: Optional[NodeInfo], detail: bool = Fal
         partial_errors=snap.partial_errors,
         duration_ms=snap.duration_ms,
         shared_cluster=not single,
+        volumes=volumes_on(snap.volumes, node.name, single),
     )
 
 

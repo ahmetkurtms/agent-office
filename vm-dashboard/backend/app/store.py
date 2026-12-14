@@ -65,7 +65,7 @@ class Store:
         written in bulk (the demo's past day); its status and changes are kept as usual."""
         prev = prev if prev is not None else self.latest(snap.id)
         changes = diff_snapshots(prev, snap)
-        stored = snap.model_copy(update={"services": [], "events": [], "namespaces": []}) if slim else snap
+        stored = snap.model_copy(update={"services": [], "events": [], "namespaces": [], "volumes": []}) if slim else snap
         with self._lock, self._db:
             self._db.execute(
                 "INSERT INTO snapshots(cluster_id, checked_at, status, data) VALUES (?,?,?,?)",

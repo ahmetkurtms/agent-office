@@ -7,6 +7,7 @@ import html
 import logging
 import re
 import threading
+import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -21,6 +22,7 @@ from pydantic import BaseModel, Field
 from .config import (DATA_DIR, FRONTEND_DIST, HOME_DIR, OFFICE_DIR, Settings, config_file_path, load_settings,
                      save_config_values)
 from .export_xlsx import Workbook as XlsxWorkbook, render as render_xlsx
+from .release_vars import ReleaseVariables, ReleaseVarsError, failed as release_failed, fetch_group, shape as release_shape
 from .credentials import FILE_NAME as CREDENTIALS_FILE, NAMES as SERVICE_NAMES, CredentialIn, Credentials, Service
 from .kubeconfigs import (MAX_BYTES, KubeconfigCheck, forget_names, forget_source, inspect_kubeconfig, load_names,
                           replace_kubeconfig, save_kubeconfig)
@@ -34,6 +36,7 @@ from .store import Store
 from .sync_tool import SyncTool
 from .ai_access import AIAccess
 from .recommendations import Catalog, VMContext, count_all, recommend
+from .volumes import MAX_VOLUMES, DELETABLE_PHASE, DeleteVolumes, VolumeDeleteResult, delete_volumes as delete_volumes_on_cluster
 from .vms import (NO_NODE, HardwareRow, PodVersionMatrix, VMDetail, add_drift, add_key_versions, add_version_spread, fleet_digests,
                   fleet_key_versions, fleet_spread, fleet_versions, hardware_rows, pod_version_matrix, vms_of)
 
@@ -73,6 +76,12 @@ class DeleteAnyPodsIn(BaseModel):
     pod: Optional[str] = Field(None, min_length=1, max_length=253)  # None: every pod of the namespace on the VM
 
 
+class DeleteVolumesIn(BaseModel):
+    """PersistentVolumes of the VM's Persistent Volumes tab, by name; only Released ones are deleted."""
+
+    names: list[str] = Field(..., min_length=1, max_length=MAX_VOLUMES)
+
+
 class SettingsIn(BaseModel):
     """Settings that can be changed from the Settings page. Paths (kubeconfigs, extra_path) are not here on
     purpose: they decide which files are read and which login programs run, so they stay in config.yaml."""
@@ -86,6 +95,7 @@ class SettingsIn(BaseModel):
     usage_warning_percent: Optional[float] = Field(None, gt=0, le=100)
     evicted_unhealthy_count: Optional[int] = Field(None, ge=1, le=1000)
     allow_deleting_evicted_pods: Optional[bool] = None
+    allow_deleting_released_volumes: Optional[bool] = None
     max_parallel_clusters: Optional[int] = Field(None, ge=1, le=64)
     exclude_namespaces: Optional[list[str]] = Field(None, max_length=500)
     critical_namespaces: Optional[list[str]] = Field(None, max_length=500)
@@ -98,7 +108,10 @@ EDITABLE = list(SettingsIn.model_fields)
 # Fields of a VM detail that the overview does not need.
 DETAIL_ONLY = {"services", "events", "namespaces", "node_info", "fleet_versions", "fleet_digests", "version_spread",
                "recommendations", "recommendations_error", "partial_errors", "duration_ms", "shared_cluster",
-               "can_delete_evicted"}
+               "can_delete_evicted", "volumes", "can_delete_volumes"}
+
+
+RELEASE_TTL = 300  # seconds a good read of the release variables is kept
 
 
 LOCKED_PAGE = """<!DOCTYPE html>
@@ -131,11 +144,13 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
         fleet.seed_history(store, settings)
         monitor = Monitor(settings, store, fleet.refs, fleet.collect)
         delete_pods: DeletePods = fleet.delete_pods  # pretends: hides the pods until a restart
+        delete_volumes: DeleteVolumes = fleet.delete_volumes  # the same for volumes
         read_logs: ReadLogs = fleet.read_logs  # made-up lines
     else:
         store = Store(settings.db_path)
         monitor = Monitor(settings, store)
         delete_pods = delete_on_cluster
+        delete_volumes = delete_volumes_on_cluster
         read_logs = read_logs_on_cluster
 
     @asynccontextmanager
@@ -288,6 +303,32 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
         """Every VM's machine: CPU, memory, disk, pod capacity, OS, kernel, runtime, IDs, as its node reports them."""
         return hardware_rows(all_vms())
 
+    release_cache: dict = {}  # the last good read of the release variables: key, when, what
+    release_lock = threading.Lock()  # one read of Azure DevOps at a time
+
+    @app.get("/api/release-variables", response_model=ReleaseVariables)
+    def release_variables(refresh: bool = False) -> ReleaseVariables:
+        """The release variables (settings: release_variables) from the variable group in Azure DevOps' Library.
+        Read from Azure DevOps with --demo too (only the VMs are simulated), with the same saved connection.
+        A good read is kept for RELEASE_TTL; refresh reads again. A failure says why (not connected, token refused...)."""
+        group, wanted = settings.release_variable_group, settings.release_variables
+        key = (group, repr(wanted))
+        with release_lock:
+            hit = release_cache.get("data")
+            if hit and not refresh and release_cache["key"] == key and time.monotonic() - release_cache["at"] < RELEASE_TTL:
+                return hit
+            ado = credentials.resolved("azure_devops")
+            try:
+                if not ado.get("secret"):
+                    raise ReleaseVarsError("not_connected", "Azure DevOps is not connected: save its access token under "
+                                                            "Connections on the Home page.")
+                raw = fetch_group(ado["url"], ado["project"], ado["secret"], group)
+                out = release_shape(raw, wanted, group, ado["url"], ado["project"])
+            except ReleaseVarsError as e:
+                return release_failed(group, wanted, e, ado.get("project"))
+            release_cache.update(key=key, at=time.monotonic(), data=out)
+            return out
+
     @app.post("/api/export/xlsx")
     def export_xlsx(body: XlsxWorkbook, filename: str = Query("export.xlsx", max_length=120)) -> Response:
         """The tables a page shows (Pod versions, Hardware) as an Excel file, with charts. Nothing is read from the
@@ -309,14 +350,15 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
         if vm is None:
             raise HTTPException(404, "Unknown VM")
         vm.can_delete_evicted = settings.allow_deleting_evicted_pods and local_only and vm.reachable
+        vm.can_delete_volumes = vm.can_delete_evicted and settings.allow_deleting_released_volumes
         return vm
 
-    def vm_to_delete_on(cluster_id: str, node: str, request: Request):
-        """The VM's cluster and its last check, after the checks every pod deletion needs."""
+    def vm_to_delete_on(cluster_id: str, node: str, request: Request, what: str = "pods"):
+        """The VM's cluster and its last check, after the checks every deletion (of pods or volumes) needs."""
         if not settings.allow_deleting_evicted_pods:
-            raise HTTPException(403, "Deleting pods is turned off in the settings.")
+            raise HTTPException(403, f"Deleting {what} is turned off in the settings.")
         if not local_only:
-            raise HTTPException(403, "Pods can only be deleted when the app listens on 127.0.0.1.")
+            raise HTTPException(403, f"{what.capitalize()} can only be deleted when the app listens on 127.0.0.1.")
         if not request.headers.get("content-type", "").startswith("application/json"):
             raise HTTPException(415, "Send the request as JSON.")
         ref = monitor.get_ref(cluster_id)
@@ -381,6 +423,39 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
             raise HTTPException(404, "Unknown pod: it was not on this VM at its last check.")
         what = f"pod {body.namespace}/{body.pod}" if body.pod else f"pod(s) in namespace {body.namespace}"
         return run_delete(ref, vm, pods, None, what)
+
+    @app.post("/api/vms/{cluster_id}/{node}/delete-volumes")
+    def delete_released_volumes(cluster_id: str, node: str, body: DeleteVolumesIn, request: Request) -> dict:
+        """Deletes PersistentVolumes the VM's Persistent Volumes tab lists as Released, then checks the VM again.
+        A name the VM's last check did not see as Released on this VM is not touched; each volume is read again and
+        deleted only if it is still Released. With demo data nothing is deleted: the volumes are hidden."""
+        if not settings.allow_deleting_released_volumes:
+            raise HTTPException(403, "Deleting volumes is turned off in the settings.")
+        ref, vm = vm_to_delete_on(cluster_id, node, request, "volumes")
+        released = {v.name for v in vm.volumes if v.phase == DELETABLE_PHASE}
+        names = list(dict.fromkeys(body.names))
+        refused = [VolumeDeleteResult(name=n, outcome="skipped",
+                                      detail=f"it was not {DELETABLE_PHASE} on this VM at the last check")
+                   for n in names if n not in released]
+        names = [n for n in names if n in released]
+        results: list[VolumeDeleteResult] = []
+        if names:
+            with delete_lock:
+                try:
+                    results = delete_volumes(ref, settings, names)
+                except Exception as e:  # cannot reach the cluster at all: nothing was deleted
+                    log.warning("deleting volumes on %s failed: %s", vm.key, e)
+                    raise HTTPException(502, f"Could not reach the VM, nothing was deleted: {getattr(e, 'error', None) or e}")
+        results += refused
+        done = [r for r in results if r.outcome in ("deleted", "gone")]
+        log.info("%s %d of %d Released volume(s) on %s: %s", "hid (demo)" if demo else "deleted", len(done),
+                 len(results), vm.key, ", ".join(r.name for r in done))
+        for r in results:
+            if r.outcome not in ("deleted", "gone"):
+                log.info("  not deleted: %s: %s (%s)", r.name, r.outcome, r.detail)
+        if done:
+            monitor.run_one(ref.id)  # the tab shows them gone right away
+        return {"results": [r.model_dump() for r in results], "deleted": len(done), "demo": demo}
 
     @app.get("/api/vms/{cluster_id}/{node}/pods/{namespace}/{pod}/logs")
     def pod_logs(cluster_id: str, node: str, namespace: str, pod: str, container: Optional[str] = None,

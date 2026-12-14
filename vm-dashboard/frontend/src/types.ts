@@ -282,6 +282,43 @@ export interface VMDetail extends VMSummary {
   recommendations: Recommendation[];
   recommendations_error: string | null;
   can_delete_evicted: boolean; // the page may offer deleting its evicted pods
+  volumes?: VolumeInfo[]; // PersistentVolumes on this VM (older backends: missing)
+  can_delete_volumes?: boolean; // the Persistent Volumes tab may delete Released volumes
+}
+
+/** A PersistentVolume, as OpenLens' Storage > Persistent Volumes lists it. */
+export interface VolumeInfo {
+  name: string;
+  uid: string | null;
+  phase: string; // Bound | Available | Released | Failed | Pending
+  status: Status; // Released / Pending: warning, Failed: unhealthy
+  storage_class: string | null;
+  capacity: string | null; // as written, e.g. 8Gi
+  capacity_bytes: number | null;
+  access_modes: string[];
+  reclaim_policy: string | null; // Delete | Retain | Recycle
+  volume_mode: string | null;
+  claim_namespace: string | null;
+  claim_name: string | null;
+  node: string | null; // the node it lives on; null: any node
+  source: string | null; // hostPath | local | csi:<driver> | nfs ...
+  path: string | null;
+  created_at: string | null;
+  reason: string | null;
+  message: string | null;
+  used_by: string[]; // pods (namespace/name) that mount its claim
+}
+
+export interface VolumeDeleteResult {
+  name: string;
+  outcome: "deleted" | "gone" | "skipped" | "forbidden" | "failed";
+  detail: string | null;
+}
+
+export interface DeleteVolumesResult {
+  results: VolumeDeleteResult[];
+  deleted: number; // deleted or already gone
+  demo: boolean; // nothing was really deleted: the demo only hides the volumes
 }
 
 export interface PodDeleteResult {
@@ -406,6 +443,7 @@ export interface EditableSettings {
   usage_warning_percent: number;
   evicted_unhealthy_count: number;
   allow_deleting_evicted_pods: boolean;
+  allow_deleting_released_volumes: boolean;
   max_parallel_clusters: number;
   exclude_namespaces: string[];
   critical_namespaces: string[];
@@ -487,4 +525,31 @@ export interface HardwareRow {
   pods_active: number; // all but Completed / Failed / Evicted: what counts against the node's pod capacity
   pods_finished: number;
   node_info: NodeInfo | null;
+}
+
+/* ---------------------------------------------------------------- release variables (Azure DevOps Library) */
+
+export interface ReleaseVariable {
+  release: string; // e.g. v1.1
+  label: string; // display name, e.g. ACU version
+  name: string; // the variable in the group, e.g. r1_1_acuSoftwareVersion
+  found: boolean;
+  secret: boolean; // its value never leaves Azure DevOps
+  value: string | null;
+}
+
+export interface ReleaseVariables {
+  group: string;
+  project: string | null;
+  group_id: number | null;
+  description: string | null;
+  modified_by: string | null;
+  modified_on: string | null;
+  library_url: string | null;
+  releases: string[];
+  labels: string[];
+  variables: ReleaseVariable[];
+  fetched_at: string | null;
+  error: string | null;
+  error_kind: "not_connected" | "rejected" | "forbidden" | "not_found" | "unreachable" | null;
 }

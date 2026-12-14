@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { jobPending } from "./types";
-import type { AddKubeconfigResult, Change, DeletePodsResult, EditableSettings, FinishedKind, HardwareRow, HistoryPoint, KubeconfigCheck, LogLines, NavifyEdges, NavifyJob, NavifyStatus, Overview, PodVersionMatrix, SettingsView, VMDetail } from "./types";
+import type { AddKubeconfigResult, Change, DeletePodsResult, DeleteVolumesResult, EditableSettings, FinishedKind, HardwareRow, HistoryPoint, KubeconfigCheck, LogLines, NavifyEdges, NavifyJob, NavifyStatus, Overview, PodVersionMatrix, ReleaseVariables, SettingsView, VMDetail } from "./types";
 
 /** A failed request: the backend's message, and its HTTP status (401 when Navify refused the token...). */
 export class ApiError extends Error {
@@ -39,6 +39,8 @@ export const api = {
   navifyStart: (edges: { id: string; name: string }[]) => request<NavifyJob[]>("/api/navify/jobs", json({ edges })),
   navifyClearFinished: () => request<NavifyJob[]>("/api/navify/jobs", { ...json({}), method: "DELETE" }),
   overview: () => request<Overview>("/api/overview"),
+  /** The release variables from Azure DevOps' Library; refresh reads them again instead of the copy kept for 5 minutes. */
+  releaseVariables: (refresh = false) => request<ReleaseVariables>(`/api/release-variables${refresh ? "?refresh=true" : ""}`),
   /** Every VM's machine: CPU, memory, disk, pod capacity, OS, kernel, runtime and IDs, as its node reports them. */
   hardware: () => request<HardwareRow[]>("/api/hardware"),
   /** Every VM against every service of a namespace (default: the config's default_namespace): its pods' versions. */
@@ -59,6 +61,12 @@ export const api = {
     request<DeletePodsResult>(
       `/api/vms/${encodeURIComponent(clusterId)}/${encodeURIComponent(node)}/delete-pods`,
       json({ service, kinds }),
+    ),
+  /** Deletes PersistentVolumes of the VM whose status is Released (each only if it still is). */
+  deleteVolumes: (clusterId: string, node: string, names: string[]) =>
+    request<DeleteVolumesResult>(
+      `/api/vms/${encodeURIComponent(clusterId)}/${encodeURIComponent(node)}/delete-volumes`,
+      json({ names }),
     ),
   /** Gets the VM's kubeconfig from Navify again, in the background: watch the VM's kubeconfig_renewing. */
   renewKubeconfig: (clusterId: string) =>

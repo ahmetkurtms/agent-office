@@ -1,4 +1,5 @@
-"""Reads one cluster's state (read-only) and turns it into a ClusterSnapshot. (Deleting evicted pods is in podactions.)
+"""Reads one cluster's state (read-only) and turns it into a ClusterSnapshot. (Deleting pods is in podactions,
+deleting Released volumes in volumes.)
 
 Two steps, so the demo can feed simulated raw state through exactly the same rules:
   fetch_raw()       Kubernetes API  -> RawState (raw JSON, as `kubectl get -o json` returns it)
@@ -24,6 +25,7 @@ from .grouping import build_owner_index, group_services
 from .health import (classify_node, classify_pod, cpu_millicores, is_critical, parse_quantity, parse_time,
                      split_by_namespace, unhealthy_parts, utcnow, vm_status, worst)
 from .models import ClusterSnapshot, Counts, NodeInfo, ServiceInfo, KubeEvent
+from .volumes import classify_volumes
 
 log = logging.getLogger(__name__)
 
@@ -46,6 +48,7 @@ class RawState:
     workloads: dict[str, list[dict]] = field(default_factory=dict)  # Deployment/StatefulSet/DaemonSet/CronJob
     events: list[dict] = field(default_factory=list)
     namespaces: list[str] = field(default_factory=list)  # every namespace, also those with nothing in them
+    volumes: list[dict] = field(default_factory=list)  # PersistentVolumes
     node_usage: dict[str, dict] = field(default_factory=dict)  # node name -> metrics.k8s.io NodeMetrics
     pod_usage: dict[tuple[str, str], tuple[float, float]] = field(default_factory=dict)  # (ns, pod) -> (mCPU, bytes)
     metrics_available: bool = False
@@ -136,6 +139,7 @@ def fetch_raw(ref: ClusterRef, settings: Settings) -> RawState:
             "CronJob": optional("cronjobs", r.batch.list_cron_job_for_all_namespaces),
         }
         raw.events = optional("events", r.core.list_event_for_all_namespaces)  # every type: Normal and Warning
+        raw.volumes = optional("persistentvolumes", r.core.list_persistent_volume)
         try:  # not an error when not allowed: the namespaces of the pods and events are used instead
             raw.namespaces = [(n.get("metadata") or {}).get("name", "") for n in r.items(r.core.list_namespace)]
         except Exception as e:
@@ -211,6 +215,7 @@ def build_snapshot(snap: ClusterSnapshot, raw: RawState, settings: Settings, pre
     snap.nodes, snap.services, snap.events = nodes, services, events
     seen = set(raw.namespaces) | {s.namespace for s in services} | {e.namespace for e in events if e.namespace}
     snap.namespaces = sorted(n for n in seen if n and n not in excluded)
+    snap.volumes = classify_volumes(raw.volumes, raw.nodes, raw.pods)  # cluster-wide: no namespace is hidden
     all_pods = [p for _, p in classified]
     snap.counts = Counts(
         nodes=len(nodes),

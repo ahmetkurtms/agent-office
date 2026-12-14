@@ -3,6 +3,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { api } from "../api";
 import { Donut, type Slice } from "../components/Donut";
 import { MiniMeter } from "../components/Meter";
+import { ReleaseStrip } from "../components/ReleaseStrip";
 import { StatusBadge } from "../components/StatusBadge";
 import { usePersistent } from "../hooks";
 import { mostCommon, STATUS_LABEL, timeAgo, ver } from "../format";
@@ -433,6 +434,7 @@ export function OverviewPage({ overview, onAddVM, onRemoved }: Props) {
   return (
     <>
       <Summary vms={vms} filter={filter} setFilter={setFilter} />
+      <ReleaseStrip />
 
       <section style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         <div className="section-bar">

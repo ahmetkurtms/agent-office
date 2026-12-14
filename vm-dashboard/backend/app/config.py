@@ -38,9 +38,14 @@ class Settings(BaseModel):
     # A VM with this many evicted pods or more is Unhealthy (fewer only show as an issue).
     evicted_unhealthy_count: int = Field(10, ge=1)
     # The VM page can delete pods, as OpenLens can: finished ones (evicted, succeeded or failed, per service or the
-    # whole VM), one chosen pod, or every pod of a namespace (running ones too). The only change the dashboard ever makes on a cluster; turn it off for a strictly read-only dashboard.
+    # whole VM), one chosen pod, or every pod of a namespace (running ones too). With deleting Released volumes (below),
+    # the only changes the dashboard ever makes on a cluster; false turns both off for a strictly read-only dashboard.
     # (Named when only evicted pods could be deleted; the name stays so existing config.yaml files keep working.)
     allow_deleting_evicted_pods: bool = True
+    # The VM page's Persistent Volumes tab can delete volumes whose status is Released (their claim was deleted).
+    # Only the PersistentVolume object goes: with reclaim policy Retain the data stays on the disk. Needs
+    # allow_deleting_evicted_pods too.
+    allow_deleting_released_volumes: bool = True
     # Folders added to PATH so kubeconfig exec auth plugins (kubectl + kubelogin, aws, gke-gcloud-auth-plugin...)
     # can be found when they are not already on PATH.
     extra_path: list[str] = Field(default_factory=list)
@@ -70,6 +75,23 @@ class Settings(BaseModel):
     key_versions: dict[str, str] = Field(default_factory=lambda: {
         "Software Version": "automation-system-management",
         "Language Pack Version": "static-content-server",
+    })
+    # Release variables page: a variable group in Azure DevOps' Library (read with the Azure DevOps connection), and
+    # the variables shown from it: release -> display name -> the variable's name in the group.
+    release_variable_group: str = "nxa-vnv-release-variables"
+    release_variables: dict[str, dict[str, str]] = Field(default_factory=lambda: {
+        "v1.1": {
+            "ACU version": "r1_1_acuSoftwareVersion",
+            "ACU date": "r1_1_acuSoftwareVersionDate",
+            "LP version": "r1_1_acuLanguagePackChartVersion",
+            "LP date": "r1_1_acuLanguagePackVersionDate",
+        },
+        "v1.2": {
+            "ACU version": "r1_2_acuSoftwareVersion",
+            "ACU date": "r1_2_acuSoftwareVersionDate",
+            "LP version": "r1_2_acuLanguagePackVersion",
+            "LP date": "r1_2_acuLanguagePackVersionDate",
+        },
     })
 
 
