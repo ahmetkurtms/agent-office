@@ -213,6 +213,7 @@ export interface VMSummary {
   kubeconfig_file: string | null; // its file in the app's kubeconfigs/ folder; null when the app cannot remove it
   kubeconfig_expires_at: string | null; // when that kubeconfig stops working; the app renews it from Navify before
   kubeconfig_renewing: boolean;
+  kubeconfig_rechecking: boolean; // renewing: the new kubeconfig is written, the VM is checked again shortly
   kubeconfig_renew_error: string | null; // the last renewal failed; it is tried again
   // the VM is unreachable, yet Navify confirmed its kubeconfig at this time: the VM itself is unreachable
   kubeconfig_confirmed_at: string | null;

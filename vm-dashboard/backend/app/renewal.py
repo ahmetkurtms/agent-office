@@ -23,6 +23,11 @@ kubeconfig for a while (UNREACHABLE_RECHECK_SECONDS), however often the VM is fo
 
 A renewal can also be asked for by hand (the VM page's Renew kubeconfig): it starts at once, whatever the expiry
 time, a pending retry or a recent confirmation say, and its outcome is shown on the VM.
+
+A kubeconfig Navify has just built is not always accepted at once. So when its VMs cannot be reached right after it
+was written, they are checked again a few times (RECHECK_AFTER_SECONDS), on timers that hold up no other renewal,
+before the VM counts as unreachable with a kubeconfig that works. Until then the renewal is still under way (the VM
+says so), and no other renewal of that file starts.
 """
 
 from __future__ import annotations
@@ -52,9 +57,14 @@ NO_EDGE_RETRY_SECONDS = 60 * 60  # ... or this long when the file names no Navif
 # Navify confirmed the kubeconfig of a VM that is unreachable (or just gave it a new one): an unreachable VM does
 # not make the app ask Navify again for this long. Renewing at the expiry time is not held back by it.
 UNREACHABLE_RECHECK_SECONDS = 60 * 60
+# A new kubeconfig whose VMs cannot be reached right away: wait this long before each further check of them.
+RECHECK_AFTER_SECONDS = (15, 30, 60)
 
-# (file, new kubeconfig, edge id): checks the new kubeconfig, writes it over the file and checks its VMs again.
-Apply = Callable[[Path, str, str], None]
+# (file, new kubeconfig, edge id): checks the new kubeconfig, writes it over the file and checks its VMs again;
+# returns False when a VM of it could not be reached (None: not known).
+Apply = Callable[[Path, str, str], Optional[bool]]
+# (file): checks the VMs of this kubeconfig again; True when every one of them could be reached.
+Recheck = Callable[[Path], bool]
 
 
 class NoEdge(NavifyError):
@@ -70,6 +80,7 @@ class RenewalState(BaseModel):
     renew_at: str  # when the app renews it
     edge_id: Optional[str] = None
     renewing: bool = False
+    rechecking: bool = False  # the new kubeconfig is written, its VMs could not be reached yet: checked again shortly
     error: Optional[str] = None  # why the last renewal did not work; it is tried again
     # when Navify last confirmed this very kubeconfig (handed back the same one, still valid, or a new one): if its VM
     # is unreachable anyway, the VM itself is the problem, not the kubeconfig
@@ -92,12 +103,16 @@ def _iso(t: datetime) -> str:
 
 
 class Renewer:
-    def __init__(self, settings: Settings, navify: Navify, apply: Apply, parallel: int = 3):
+    def __init__(self, settings: Settings, navify: Navify, apply: Apply, parallel: int = 3,
+                 recheck: Optional[Recheck] = None, recheck_after: tuple[float, ...] = RECHECK_AFTER_SECONDS):
         self.settings = settings
         self.navify = navify
         self._apply = apply
+        self._recheck = recheck
+        self._recheck_after = recheck_after
         self._lock = threading.Lock()
-        self._busy: set[str] = set()  # file names being renewed
+        self._busy: set[str] = set()  # file names being renewed (rechecks of a new kubeconfig included)
+        self._rechecking: set[str] = set()  # file names whose new kubeconfig's VMs are checked again shortly
         self._later: dict[str, tuple[float, Optional[str]]] = {}  # file name -> (try again after, error or None)
         # file name -> (an unreachable VM asks Navify again after, digest of the kubeconfig Navify confirmed, when)
         self._confirmed: dict[str, tuple[float, str, str]] = {}
@@ -164,7 +179,7 @@ class Renewer:
         sources = load_sources(self.kube_dir)
         with self._lock:
             busy, later, confirmed = set(self._busy), dict(self._later), dict(self._confirmed)
-            results = dict(self._results)
+            results, rechecking = dict(self._results), set(self._rechecking)
         out: dict[str, RenewalState] = {}
         for f in self._files():
             try:
@@ -175,7 +190,7 @@ class Renewer:
             conf = confirmed.get(f.name)
             result_at, result = results.get(f.name, (None, None))
             out[f.name] = RenewalState(expires_at=_iso(exp.expires), renew_at=_iso(self._renew_at(exp.expires)),
-                                       edge_id=exp.edge_id, renewing=f.name in busy,
+                                       edge_id=exp.edge_id, renewing=f.name in busy, rechecking=f.name in rechecking,
                                        error=later.get(f.name, (0, None))[1],
                                        confirmed_at=conf[2] if conf and conf[1] == content_digest(content) else None,
                                        result=result, result_at=result_at)
@@ -255,6 +270,7 @@ class Renewer:
         retry, error = 0.0, None
         result: Optional[str] = None  # the outcome, for a renewal asked for by hand
         confirmed: Optional[str] = None  # digest of the kubeconfig Navify confirmed, if it did
+        handed_over = False  # the new kubeconfig's VMs are checked again shortly: _recheck_step finishes the renewal
         try:
             current = path.read_text(encoding="utf-8")
             exp = self._expiry(path, load_sources(self.kube_dir), current)
@@ -267,9 +283,12 @@ class Renewer:
                     not forced and exp.exact and new_expires
                     and parse_time(new_expires) <= exp.expires):  # type: ignore[operator]
                 raise SameKubeconfig(f"Navify gave back the kubeconfig that expires at {_iso(exp.expires)}.")
-            self._apply(path, content, exp.edge_id)
+            reachable = self._apply(path, content, exp.edge_id)
             result = f"Got a new kubeconfig from Navify{f' (expires at {new_expires})' if new_expires else ''}."
             confirmed = content_digest(content)  # brand new: if its VM is still unreachable, the VM is the problem
+            if reachable is False and self._recheck and self._recheck_after:
+                # Navify has just built it: it may not be accepted yet. Check its VMs again before deciding.
+                handed_over = self._schedule_recheck(path, 0, (manual, result, confirmed))
         except SameKubeconfig as e:
             expired = datetime.now(timezone.utc) >= exp.expires
             if forced and not expired:
@@ -296,14 +315,54 @@ class Renewer:
             log.info("renewed kubeconfig %s from Navify edge %s (now expires at %s)", path.name, exp.edge_id,
                      new_expires or "unknown")
         finally:
-            with self._lock:
-                self._busy.discard(path.name)
-                if retry:
-                    self._later[path.name] = (time.time() + retry, error)
-                else:
-                    self._later.pop(path.name, None)
-                if manual and result:
-                    self._results[path.name] = (_iso(datetime.now(timezone.utc)), result)
-                if confirmed:
-                    self._confirmed[path.name] = (time.time() + UNREACHABLE_RECHECK_SECONDS, confirmed,
-                                                  _iso(datetime.now(timezone.utc)))
+            if not handed_over:
+                self._finish(path.name, retry, error, manual, result, confirmed)
+
+    def _finish(self, name: str, retry: float, error: Optional[str], manual: bool, result: Optional[str],
+                confirmed: Optional[str]) -> None:
+        """The renewal of this file is over: what to do next time, and its outcome."""
+        with self._lock:
+            self._busy.discard(name)
+            self._rechecking.discard(name)
+            if retry:
+                self._later[name] = (time.time() + retry, error)
+            else:
+                self._later.pop(name, None)
+            if manual and result:
+                self._results[name] = (_iso(datetime.now(timezone.utc)), result)
+            if confirmed:
+                self._confirmed[name] = (time.time() + UNREACHABLE_RECHECK_SECONDS, confirmed,
+                                         _iso(datetime.now(timezone.utc)))
+
+    # ---- a new kubeconfig whose VMs could not be reached at once
+
+    def _schedule_recheck(self, path: Path, attempt: int, outcome: tuple[bool, Optional[str], Optional[str]]) -> bool:
+        """Checks the VMs of this file again after RECHECK_AFTER_SECONDS[attempt], on a timer (no renewal waits for it).
+        outcome: (manual, result, confirmed) of the renewal, kept for when the rechecks end. False: not scheduled."""
+        if self._stop.is_set() or attempt >= len(self._recheck_after):
+            return False
+        with self._lock:
+            self._rechecking.add(path.name)
+        timer = threading.Timer(self._recheck_after[attempt], self._recheck_step, args=(path, attempt, outcome))
+        timer.daemon = True
+        timer.start()
+        return True
+
+    def _recheck_step(self, path: Path, attempt: int, outcome: tuple[bool, Optional[str], Optional[str]]) -> None:
+        manual, result, confirmed = outcome
+        reachable = False
+        if not self._stop.is_set():
+            try:
+                reachable = bool(self._recheck(path)) if self._recheck else False
+            except Exception:  # noqa: BLE001 - the renewal must end whatever a check does
+                log.exception("checking the VMs of kubeconfig %s again failed", path.name)
+        if reachable:
+            log.info("the VMs of kubeconfig %s can be reached with the new kubeconfig (check %d after it was written)",
+                     path.name, attempt + 2)
+        elif self._schedule_recheck(path, attempt + 1, outcome):
+            return
+        else:
+            log.info("the VMs of kubeconfig %s still cannot be reached with the new kubeconfig", path.name)
+            if result:
+                result += " The VM still cannot be reached with it."
+        self._finish(path.name, 0.0, None, manual, result, confirmed)

@@ -82,6 +82,7 @@ class VMSummary(BaseModel):
     # That file's renewal from Navify (only for files in the app's folder)
     kubeconfig_expires_at: Optional[str] = None  # when the kubeconfig stops working (it is renewed before)
     kubeconfig_renewing: bool = False
+    kubeconfig_rechecking: bool = False  # renewing: the new kubeconfig is written, the VM is checked again shortly
     kubeconfig_renew_error: Optional[str] = None  # the last renewal failed; it is tried again
     # the VM is unreachable, yet Navify confirmed its kubeconfig at this time (handed back the same, still valid one,
     # or a new one): the VM itself is unreachable, not the kubeconfig

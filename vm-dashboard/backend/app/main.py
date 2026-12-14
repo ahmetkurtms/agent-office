@@ -232,6 +232,7 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
                 if renewal:
                     vm.kubeconfig_expires_at = renewal.expires_at
                     vm.kubeconfig_renewing = renewal.renewing
+                    vm.kubeconfig_rechecking = renewal.rechecking
                     vm.kubeconfig_renew_error = renewal.error
                     vm.kubeconfig_renewable = bool(renewal.edge_id)
                     vm.kubeconfig_renew_result = renewal.result
@@ -674,8 +675,10 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
 
     navify_jobs = Jobs(add_edge)
 
-    def renew_file(path: Path, content: str, edge_id: str) -> None:
-        """Writes a kubeconfig renewed from Navify over the old one, then checks its VMs again."""
+    def renew_file(path: Path, content: str, edge_id: str) -> bool:
+        """Writes a kubeconfig renewed from Navify over the old one, then checks its VMs again. False when one of
+        them could not be reached (the renewer then checks them again shortly: a brand-new kubeconfig is not always
+        accepted at once)."""
         kube_dir = Path(settings.kubeconfig_dir)
         with save_lock:
             if not path.exists():
@@ -686,10 +689,15 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
             replace_kubeconfig(kube_dir, path, content, check, edge_id)
             monitor.rediscover()
             renewed = [c for c in monitor.clusters if Path(c.kubeconfig).resolve() == path.resolve()]
-        monitor.run_refs(renewed)
+        return all(s.reachable for s in monitor.run_refs(renewed))
+
+    def recheck_file(path: Path) -> bool:
+        """Checks the VMs of this kubeconfig again; True when all of them could be reached."""
+        refs = [c for c in monitor.clusters if Path(c.kubeconfig).resolve() == path.resolve()]
+        return all(s.reachable for s in monitor.run_refs(refs))
 
     # Kubeconfigs from Navify expire (kubeconfig_lifetime_hours): renew them at start-up and while the app runs.
-    renewer = None if demo else Renewer(settings, navify, renew_file)
+    renewer = None if demo else Renewer(settings, navify, renew_file, recheck=recheck_file)
 
     def after_check(ref, snap: ClusterSnapshot) -> None:
         """A VM that cannot be reached may only have an expired kubeconfig: ask Navify for a new one. The renewal runs

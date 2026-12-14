@@ -62,9 +62,15 @@ function IssueChips({ vm, evictedLimit, critical, max = 4 }: { vm: VMSummary; ev
           {vm.reason}
         </span>
         {!vm.reachable && vm.kubeconfig_renewing && (
-          <span className="faint small" title="The kubeconfig may have expired: the VM is checked again with the new one">
-            getting a new kubeconfig…
-          </span>
+          vm.kubeconfig_rechecking ? (
+            <span className="faint small" title="Navify gave a new kubeconfig; a new one is not always accepted at once, so the VM is checked again in a few seconds">
+              checking with the new kubeconfig…
+            </span>
+          ) : (
+            <span className="faint small" title="The kubeconfig may have expired: the VM is checked again with the new one">
+              getting a new kubeconfig…
+            </span>
+          )
         )}
         {!vm.reachable && !vm.kubeconfig_renewing && vm.kubeconfig_confirmed_at && (
           <span className="faint small" title={`Navify confirmed this VM's kubeconfig ${timeAgo(vm.kubeconfig_confirmed_at)}`}>

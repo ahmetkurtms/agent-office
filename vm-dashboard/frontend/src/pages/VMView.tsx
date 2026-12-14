@@ -312,7 +312,7 @@ export function VMView({ clusterId, node, openPod, defaultNamespace, refreshKey,
     vm.server_version && `Kubernetes ${vm.server_version}`,
     vm.latency_ms != null && `API ${vm.latency_ms} ms`,
     vm.checked_at && `checked ${timeAgo(vm.checked_at)}`,
-    vm.kubeconfig_renewing ? "renewing kubeconfig…" : vm.kubeconfig_expires_at && kubeconfigExpiry(vm.kubeconfig_expires_at),
+    vm.kubeconfig_renewing ? (vm.kubeconfig_rechecking ? "checking with the new kubeconfig…" : "renewing kubeconfig…") : vm.kubeconfig_expires_at && kubeconfigExpiry(vm.kubeconfig_expires_at),
   ].filter(Boolean) as string[];
 
   async function remove() {
@@ -455,10 +455,16 @@ ${podFate(pod, owner)}`)) return;
       {vm.kubeconfig_renew_error && !vm.kubeconfig_renewing && (
         <div className="note-box small">Could not renew the kubeconfig from Navify (tried again in a while): {vm.kubeconfig_renew_error}</div>
       )}
-      {!vm.reachable && vm.kubeconfig_renewing && (
+      {!vm.reachable && vm.kubeconfig_renewing && !vm.kubeconfig_rechecking && (
         <div className="note-box small">
           Getting a new kubeconfig from Navify, in case this one has expired. The VM is checked again as soon as it
           arrives (this can take a few minutes).
+        </div>
+      )}
+      {!vm.reachable && vm.kubeconfig_rechecking && (
+        <div className="note-box small">
+          Navify gave a new kubeconfig, but the VM did not answer with it yet: a new kubeconfig is not always accepted at
+          once. The VM is checked again in a few seconds (a few times, for about two minutes).
         </div>
       )}
       {!vm.reachable && !vm.kubeconfig_renewing && vm.kubeconfig_confirmed_at && (
