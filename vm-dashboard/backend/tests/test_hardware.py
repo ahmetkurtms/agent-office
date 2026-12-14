@@ -42,4 +42,8 @@ def test_api_on_demo_fleet(tmp_path):
     assert hw["cpu_total_millicores"] == 16000 and hw["instance_type"] == "bare-metal-16c-48g"
     assert hw["kernel_version"] and hw["container_runtime"] and hw["system_uuid"] and hw["pods_capacity"] == 110
     assert lab["pods"] > 0 and lab["server_version"]
+    # finished pods (Completed jobs, evicted) do not take a place on the node: 4109 keeps 208 old ones
+    busy = next(r for r in rows if r["name"] == "eu-vm-autocu-4109")
+    assert busy["pods_active"] + busy["pods_finished"] == busy["pods"] and busy["pods_finished"] > 100
+    assert busy["pods_active"] <= busy["node_info"]["pods_capacity"]
     assert next(r for r in rows if not r["reachable"])["node_info"] is None

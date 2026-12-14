@@ -17,13 +17,22 @@ every pod of a namespace), when you ask it to.
   (`default_namespace`, `team-autocu`; pick another in the dropdown). Each cell lists every version that service's pods
   run on that VM, so a rollout in progress shows both versions; a version in amber is not the one most VMs run.
   **Only differences** keeps the services whose version is not the same everywhere. Search by VM or service name.
+  **Services** opens a list of every service of the namespace: click one to hide or show its column (filter the list,
+  hide or show all at once); the choice is kept for each namespace.
 - **Hardware** (button on the main page): one row per VM, its machine as the node reports it, in column groups:
   *Machine* (node, roles, instance type, region, zone, IPs, hostname), *CPU* and *Memory* (total, allocatable, in use,
-  usage), *Disk* (ephemeral storage, allocatable), *Pods* (running, capacity, used, GPUs), *System* (architecture, OS,
+  usage), *Disk* (ephemeral storage, allocatable), *Pods* (active, finished, capacity, used, GPUs; finished pods
+  take no place on the node, so *used* counts active ones), *System* (architecture, OS,
   OS image, kernel, container runtime), *Kubernetes* (kubelet and API server versions, API latency, node age,
   schedulable, taints, conditions) and *Identity* (machine ID, system UUID, boot ID). A spec in amber (cores, memory,
   kernel, runtime...) differs from what most VMs have. Tick which groups to show, keep **Only differences**, sort by any
-  column, search any value, or download what is shown as **CSV**.
+  column and search any value.
+- **Exports** (both views): **CSV** is the table as shown. **Excel + charts** is a workbook of what is shown: the table
+  (an Excel table with a filter on each column, amber where the page is amber, numbers as numbers), a summary, and
+  native Excel charts on a *Charts* sheet. Pod versions adds *Services* (how many VMs run the most common version,
+  another one or none) and *Versions* (each version and its VMs), charted per service. Hardware adds *Specs* (what most
+  VMs have and which differ) and *Capacity and usage*, charted as usage (%), CPU cores, memory and disk, and pods
+  against capacity. The workbook is built by the app itself (no add-on needed).
 - **Workloads without pods:** a workload that has no pods at all is not listed, not counted among the VM's
   services and does not affect the VM's status (OpenLens shows no pod for it either). That covers workloads
   scaled to 0 (`kubectl scale --replicas=0`), DaemonSets that fit no node, CronJobs with no runs left, and

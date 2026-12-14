@@ -483,6 +483,8 @@ export interface HardwareRow {
   latency_ms: number | null;
   metrics_available: boolean;
   shared_cluster: boolean;
-  pods: number;
+  pods: number; // finished ones too
+  pods_active: number; // all but Completed / Failed / Evicted: what counts against the node's pod capacity
+  pods_finished: number;
   node_info: NodeInfo | null;
 }

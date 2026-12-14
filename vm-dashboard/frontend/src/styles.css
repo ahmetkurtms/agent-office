@@ -846,12 +846,16 @@ button.chip:hover { background: var(--surface-hover); }
 
 /* ---------- pod versions: VMs (rows) x services (columns) ---------- */
 /* many columns: the table scrolls sideways (and down, inside the page), the VM names and the header stay put */
-.pv-wrap { overflow: auto; max-height: calc(100vh - 230px); }
+.pv-wrap { overflow: auto; max-height: calc(100vh - 200px); min-height: 420px; }
 .pv-table { table-layout: auto; width: max-content; min-width: 100%; }
-.pv-table th, .pv-table td { padding: 8px 12px; }
+/* bigger than the main page's table: these are for reading across many columns */
+.pv-table { font-size: 15px; }
+.pv-table th, .pv-table td { padding: 12px 18px; }
+.pv-table .vm-name { font-size: 15px; }
+.pv-table thead th { font-size: 14px; }
 .pv-table thead th {
   position: sticky; top: 0; z-index: 2; white-space: normal; vertical-align: bottom;
-  min-width: 118px; max-width: 150px; overflow-wrap: anywhere; line-height: 1.3;
+  min-width: 140px; max-width: 200px; overflow-wrap: anywhere; line-height: 1.3;
 }
 .pv-table thead th.pv-differs { color: var(--warning-ink); }
 .pv-table td.mid { white-space: nowrap; }
@@ -868,7 +872,7 @@ button.chip:hover { background: var(--surface-hover); }
 /* ---------- hardware: VMs (rows) x machine details (columns, in groups) ---------- */
 /* two header rows: the whole head sticks, so the group row and the column row move together */
 .hw-table thead { position: sticky; top: 0; z-index: 3; }
-.hw-table thead th { position: relative; top: auto; min-width: 96px; max-width: 170px; }
+.hw-table thead th { position: relative; top: auto; min-width: 120px; max-width: 210px; }
 .hw-table thead th.pv-vm { position: sticky; left: 0; z-index: 4; }
 .hw-table thead th button { white-space: normal; text-align: center; justify-content: center; }
 .hw-table .hw-group-row th.hw-group {
@@ -876,8 +880,39 @@ button.chip:hover { background: var(--surface-hover); }
   border-left: 1px solid var(--hairline); padding-top: 6px; padding-bottom: 6px;
 }
 .hw-table .hw-first { border-left: 1px solid var(--hairline); }
-.hw-table td.mid .mini-meter { justify-content: center; min-width: 110px; }
-.hw-table td.mid .mini-meter .bar { flex: 0 1 56px; }
+.hw-table td.mid .mini-meter { justify-content: center; min-width: 140px; }
+.hw-table td.mid .mini-meter .bar { flex: 0 1 72px; }
+.hw-table td.mid .mini-meter .pct { font-size: 15px; width: 52px; }
 .hw-groups { gap: 6px 14px; }
 .hw-groups .toggle { font-size: 13px; }
 .hw-groups .toggle input { width: 15px; height: 15px; }
+
+/* ---------- export buttons; the service list of Pod versions ---------- */
+.export-buttons { display: inline-flex; align-items: center; gap: 8px; }
+.picker { position: relative; }
+.picker > .btn svg:last-child { color: var(--ink-3); }
+.picker-pop {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 20; width: 380px; max-width: 90vw;
+  background: var(--surface); border: 1px solid var(--hairline-strong); border-radius: var(--radius); box-shadow: var(--shadow-lg);
+  display: flex; flex-direction: column; overflow: hidden;
+}
+.picker-head { padding: 10px; border-bottom: 1px solid var(--hairline); display: flex; flex-direction: column; gap: 8px; }
+.picker-head .search .input { width: 100%; }
+.picker-actions { display: flex; align-items: center; gap: 12px; }
+.picker-actions > span { margin-right: auto; }
+.picker-list { list-style: none; margin: 0; padding: 4px; max-height: min(420px, 60vh); overflow-y: auto; }
+.picker-list button {
+  display: flex; align-items: center; gap: 10px; width: 100%; border: none; background: none; cursor: pointer;
+  padding: 7px 10px; border-radius: 8px; font: inherit; font-size: 14px; color: var(--ink-3); text-align: left;
+}
+.picker-list button:hover { background: var(--surface-hover); }
+.picker-list button.on { color: var(--ink); }
+.picker-check {
+  flex: none; width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center;
+  border: 1px solid var(--hairline-strong); color: #fff;
+}
+.picker-list button.on .picker-check { background: var(--accent); border-color: var(--accent); }
+.picker-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker-list button:not(.on) .picker-name { text-decoration: line-through; text-decoration-color: var(--hairline-strong); }
+.picker-hint { flex: none; font-variant-numeric: tabular-nums; }
+.picker-empty { padding: 10px; }

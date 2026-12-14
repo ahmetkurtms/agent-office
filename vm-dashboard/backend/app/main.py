@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import html
 import logging
+import re
 import threading
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -19,6 +20,7 @@ from pydantic import BaseModel, Field
 
 from .config import (DATA_DIR, FRONTEND_DIST, HOME_DIR, OFFICE_DIR, Settings, config_file_path, load_settings,
                      save_config_values)
+from .export_xlsx import Workbook as XlsxWorkbook, render as render_xlsx
 from .credentials import FILE_NAME as CREDENTIALS_FILE, NAMES as SERVICE_NAMES, CredentialIn, Credentials, Service
 from .kubeconfigs import (MAX_BYTES, KubeconfigCheck, forget_names, forget_source, inspect_kubeconfig, load_names,
                           replace_kubeconfig, save_kubeconfig)
@@ -285,6 +287,20 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
     def hardware() -> list[HardwareRow]:
         """Every VM's machine: CPU, memory, disk, pod capacity, OS, kernel, runtime, IDs, as its node reports them."""
         return hardware_rows(all_vms())
+
+    @app.post("/api/export/xlsx")
+    def export_xlsx(body: XlsxWorkbook, filename: str = Query("export.xlsx", max_length=120)) -> Response:
+        """The tables a page shows (Pod versions, Hardware) as an Excel file, with charts. Nothing is read from the
+        clusters: the page sends what it shows, so the file matches the screen."""
+        try:
+            data = render_xlsx(body)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        name = re.sub(r"[^A-Za-z0-9._-]", "_", filename) or "export.xlsx"
+        if not name.lower().endswith(".xlsx"):
+            name += ".xlsx"
+        return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
     @app.get("/api/vms/{cluster_id}/{node}", response_model=VMDetail)
     def vm_detail(cluster_id: str, node: str) -> VMDetail:

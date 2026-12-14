@@ -1,10 +1,11 @@
-import { ChevronDown, ChevronUp, ChevronsUpDown, Download, Search } from "lucide-react";
+import { ChevronDown, ChevronUp, ChevronsUpDown, Search } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { api, usePolling } from "../api";
+import { ExportButtons, type XlsxBook, type XlsxCell, type XlsxSheet } from "../components/ExportButtons";
 import { MiniMeter } from "../components/Meter";
 import { StatusBadge } from "../components/StatusBadge";
 import { usePersistent } from "../hooks";
-import { age, bytes, cores, mostCommon, timeAgo } from "../format";
+import { age, bytes, cores, mostCommon, STATUS_LABEL, timeAgo } from "../format";
 import type { HardwareRow, NodeInfo } from "../types";
 import { vmHref } from "./Overview";
 
@@ -33,9 +34,19 @@ interface Col {
   /** A spec every VM should share: amber when this VM's differs from what most VMs have. */
   spec?: boolean;
   num?: boolean;
+  /** For the exports: the value as a number (so Excel can sort, sum and chart it), shown with the Excel number
+   *  format `fmt` (e.g. 0.0 "GiB": the cell reads 23.5 GiB). Without x the export holds the text. */
+  x?: (r: HardwareRow, n: NodeInfo) => number | null;
+  fmt?: string;
+  /** For the exports: a number at or above this is shaded red (e.g. usage over 90%). */
+  badAt?: number;
 }
 
-const COLS: Col[] = [
+const round = (v: number | null | undefined, d = 1) => (v == null ? null : Math.round(v * 10 ** d) / 10 ** d);
+const inGib = (b: number | null | undefined) => round(b == null ? null : b / 2 ** 30);
+const inCores = (m: number | null | undefined) => round(m == null ? null : m / 1000, 2);
+
+export const COLS: Col[] = [
   { id: "node", group: "Machine", label: "Node", text: (_, n) => n.name },
   { id: "roles", group: "Machine", label: "Roles", text: (_, n) => n.roles.join(", ") || null },
   { id: "instance", group: "Machine", label: "Instance type", text: (_, n) => n.instance_type ?? null, spec: true },
@@ -45,35 +56,43 @@ const COLS: Col[] = [
   { id: "extip", group: "Machine", label: "External IP", text: (_, n) => n.external_ip ?? null },
   { id: "host", group: "Machine", label: "Hostname", text: (_, n) => n.hostname ?? null },
 
-  { id: "cpu-total", group: "CPU", label: "Cores", num: true, spec: true, text: (_, n) => coreCount(n.cpu_total_millicores), sort: (_, n) => n.cpu_total_millicores ?? null },
-  { id: "cpu-alloc", group: "CPU", label: "Allocatable", num: true, text: (_, n) => coreCount(n.cpu_capacity_millicores), sort: (_, n) => n.cpu_capacity_millicores, title: () => "Cores pods may use (capacity minus what the system keeps)" },
-  { id: "cpu-used", group: "CPU", label: "In use", num: true, text: (_, n) => cores(n.cpu_usage_millicores), sort: (_, n) => n.cpu_usage_millicores },
+  { id: "cpu-total", group: "CPU", label: "Cores", num: true, spec: true, x: (_, n) => inCores(n.cpu_total_millicores), fmt: "General",  text: (_, n) => coreCount(n.cpu_total_millicores), sort: (_, n) => n.cpu_total_millicores ?? null },
+  { id: "cpu-alloc", group: "CPU", label: "Allocatable", num: true, x: (_, n) => inCores(n.cpu_capacity_millicores), fmt: "0.00",  text: (_, n) => coreCount(n.cpu_capacity_millicores), sort: (_, n) => n.cpu_capacity_millicores, title: () => "Cores pods may use (capacity minus what the system keeps)" },
+  { id: "cpu-used", group: "CPU", label: "In use", num: true, x: (_, n) => inCores(n.cpu_usage_millicores), fmt: '0.00 "cores"',  text: (_, n) => cores(n.cpu_usage_millicores), sort: (_, n) => n.cpu_usage_millicores },
   {
-    id: "cpu-pct", group: "CPU", label: "Usage", num: true,
+    id: "cpu-pct", group: "CPU", label: "Usage", num: true, fmt: '0.0"%"', badAt: 90, x: (r, n) => (r.metrics_available ? n.cpu_percent : null),
     text: (r, n) => (r.metrics_available && n.cpu_percent != null ? `${n.cpu_percent}%` : null), sort: (_, n) => n.cpu_percent,
     render: (r, n) => (r.metrics_available ? <MiniMeter label="CPU" percent={n.cpu_percent} /> : <Missing why="metrics-server not installed" />),
   },
 
-  { id: "mem-total", group: "Memory", label: "Total", num: true, spec: true, text: (_, n) => gib(n.memory_total_bytes), sort: (_, n) => n.memory_total_bytes ?? null },
-  { id: "mem-alloc", group: "Memory", label: "Allocatable", num: true, text: (_, n) => gib(n.memory_capacity_bytes), sort: (_, n) => n.memory_capacity_bytes, title: () => "Memory pods may use" },
-  { id: "mem-used", group: "Memory", label: "In use", num: true, text: (_, n) => (n.memory_usage_bytes == null ? null : bytes(n.memory_usage_bytes)), sort: (_, n) => n.memory_usage_bytes },
+  { id: "mem-total", group: "Memory", label: "Total", num: true, spec: true, x: (_, n) => inGib(n.memory_total_bytes), fmt: '0.0 "GiB"',  text: (_, n) => gib(n.memory_total_bytes), sort: (_, n) => n.memory_total_bytes ?? null },
+  { id: "mem-alloc", group: "Memory", label: "Allocatable", num: true, x: (_, n) => inGib(n.memory_capacity_bytes), fmt: '0.0 "GiB"',  text: (_, n) => gib(n.memory_capacity_bytes), sort: (_, n) => n.memory_capacity_bytes, title: () => "Memory pods may use" },
+  { id: "mem-used", group: "Memory", label: "In use", num: true, x: (_, n) => inGib(n.memory_usage_bytes), fmt: '0.0 "GiB"',  text: (_, n) => (n.memory_usage_bytes == null ? null : bytes(n.memory_usage_bytes)), sort: (_, n) => n.memory_usage_bytes },
   {
-    id: "mem-pct", group: "Memory", label: "Usage", num: true,
+    id: "mem-pct", group: "Memory", label: "Usage", num: true, fmt: '0.0"%"', badAt: 90, x: (r, n) => (r.metrics_available ? n.memory_percent : null),
     text: (r, n) => (r.metrics_available && n.memory_percent != null ? `${n.memory_percent}%` : null), sort: (_, n) => n.memory_percent,
     render: (r, n) => (r.metrics_available ? <MiniMeter label="Memory" percent={n.memory_percent} /> : <Missing why="metrics-server not installed" />),
   },
   { id: "hugepages", group: "Memory", label: "Hugepages", text: (_, n) => nonZero(n.hugepages) },
 
-  { id: "disk-total", group: "Disk", label: "Ephemeral storage", num: true, spec: true, text: (_, n) => gib(n.disk_capacity_bytes), sort: (_, n) => n.disk_capacity_bytes ?? null, title: () => "The kubelet's disk (ephemeral-storage capacity)" },
-  { id: "disk-alloc", group: "Disk", label: "Allocatable", num: true, text: (_, n) => gib(n.disk_allocatable_bytes), sort: (_, n) => n.disk_allocatable_bytes ?? null },
+  { id: "disk-total", group: "Disk", label: "Ephemeral storage", num: true, spec: true, x: (_, n) => inGib(n.disk_capacity_bytes), fmt: '0.0 "GiB"',  text: (_, n) => gib(n.disk_capacity_bytes), sort: (_, n) => n.disk_capacity_bytes ?? null, title: () => "The kubelet's disk (ephemeral-storage capacity)" },
+  { id: "disk-alloc", group: "Disk", label: "Allocatable", num: true, x: (_, n) => inGib(n.disk_allocatable_bytes), fmt: '0.0 "GiB"',  text: (_, n) => gib(n.disk_allocatable_bytes), sort: (_, n) => n.disk_allocatable_bytes ?? null },
 
-  { id: "pods", group: "Pods", label: "Running", num: true, text: (r) => String(r.pods), sort: (r) => r.pods },
-  { id: "pods-cap", group: "Pods", label: "Capacity", num: true, spec: true, text: (_, n) => (n.pods_capacity == null ? null : String(n.pods_capacity)), sort: (_, n) => n.pods_capacity ?? null },
   {
-    id: "pods-pct", group: "Pods", label: "Used", num: true,
-    text: (r, n) => { const p = pct(r.pods, n.pods_capacity); return p == null ? null : `${p}%`; },
-    sort: (r, n) => pct(r.pods, n.pods_capacity),
-    render: (r, n) => { const p = pct(r.pods, n.pods_capacity); return p == null ? <Missing /> : <MiniMeter label="Pods" percent={p} />; },
+    id: "pods", group: "Pods", label: "Active", num: true, x: (r) => r.pods_active, fmt: "0", text: (r) => String(r.pods_active), sort: (r) => r.pods_active,
+    title: () => "Pods that hold a place on the node: all but finished ones. These count against its capacity",
+  },
+  {
+    id: "pods-done", group: "Pods", label: "Finished", num: true, x: (r) => r.pods_finished, fmt: "0", text: (r) => String(r.pods_finished), sort: (r) => r.pods_finished,
+    title: () => "Completed, failed and evicted pods still listed: they take no place on the node, and can be deleted on the VM's page",
+  },
+  { id: "pods-cap", group: "Pods", label: "Capacity", num: true, spec: true, x: (_, n) => n.pods_capacity ?? null, fmt: "0",  text: (_, n) => (n.pods_capacity == null ? null : String(n.pods_capacity)), sort: (_, n) => n.pods_capacity ?? null },
+  {
+    id: "pods-pct", group: "Pods", label: "Used", num: true, fmt: '0.0"%"', badAt: 100, x: (r, n) => pct(r.pods_active, n.pods_capacity),
+    text: (r, n) => { const p = pct(r.pods_active, n.pods_capacity); return p == null ? null : `${p}%`; },
+    sort: (r, n) => pct(r.pods_active, n.pods_capacity),
+    render: (r, n) => { const p = pct(r.pods_active, n.pods_capacity); return p == null ? <Missing /> : <MiniMeter label="Pods" percent={p} />; },
+    title: () => "Active pods out of the node's pod capacity",
   },
   { id: "gpus", group: "Pods", label: "GPUs", text: (_, n) => nonZero(n.gpus) },
 
@@ -85,7 +104,7 @@ const COLS: Col[] = [
 
   { id: "kubelet", group: "Kubernetes", label: "Kubelet", spec: true, text: (_, n) => n.kubelet_version },
   { id: "server", group: "Kubernetes", label: "API server", spec: true, text: (r) => r.server_version },
-  { id: "latency", group: "Kubernetes", label: "API latency", num: true, text: (r) => (r.latency_ms == null ? null : `${r.latency_ms} ms`), sort: (r) => r.latency_ms },
+  { id: "latency", group: "Kubernetes", label: "API latency", num: true, x: (r) => r.latency_ms, fmt: '0 "ms"',  text: (r) => (r.latency_ms == null ? null : `${r.latency_ms} ms`), sort: (r) => r.latency_ms },
   {
     id: "created", group: "Kubernetes", label: "Node age", num: true,
     text: (r, n) => (n.created_at ? age(n.created_at, r.checked_at) : null), sort: (_, n) => (n.created_at ? -Date.parse(n.created_at) : null),
@@ -114,16 +133,96 @@ function Missing({ why }: { why?: string }) {
 
 type Dir = "asc" | "desc";
 
-function exportCsv(rows: HardwareRow[], cols: Col[]) {
-  const esc = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-  const head = ["VM", "Status", ...cols.map((c) => `${c.group} ${c.label}`)];
-  const lines = rows.map((r) => [r.name, r.status, ...cols.map((c) => (r.node_info ? c.text(r, r.node_info) ?? "" : ""))]);
-  const csv = [head, ...lines].map((l) => l.map(esc).join(",")).join("\r\n");
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-  a.download = `vm-hardware-${new Date().toISOString().slice(0, 10)}.csv`;
-  a.click();
-  URL.revokeObjectURL(a.href);
+const STATUS_TONE = { healthy: "good", unhealthy: "bad", warning: "drift" } as const;
+const statusCell = (r: HardwareRow): XlsxCell => ({ v: STATUS_LABEL[r.status], s: STATUS_TONE[r.status as keyof typeof STATUS_TONE] ?? "muted" });
+
+/** The table as shown (numbers stay numbers; Excel shows them with their unit), how alike the VMs are, and charts. */
+export function buildBook(rows: HardwareRow[], cols: Col[], usual: Record<string, string | null>): XlsxBook {
+  const table: XlsxSheet = {
+    name: "Hardware",
+    columns: [
+      { label: "VM", align: "left" },
+      { label: "Status" },
+      ...cols.map((c) => ({ label: `${c.group} ${c.label}`, format: c.fmt })),
+    ],
+    freeze_cols: 1,
+    rows: rows.map((r) => {
+      const n = r.node_info;
+      if (!n) return [r.name, statusCell(r), { v: r.reason ?? "Not checked yet", s: "muted" }];
+      return [
+        r.name,
+        statusCell(r),
+        ...cols.map((c): XlsxCell => {
+          const text = c.text(r, n);
+          const odd = c.spec && usual[c.id] && text !== usual[c.id];
+          const bad = c.id === "conditions" && text !== "All OK";
+          const v = c.x ? c.x(r, n) : text;
+          const high = c.badAt != null && typeof v === "number" && v >= c.badAt;
+          return { v, s: odd ? "drift" : bad || high ? "bad" : c.id === "sched" && n.unschedulable ? "drift" : null };
+        }),
+      ];
+    }),
+  };
+  const known = rows.filter((r) => r.node_info);
+  // one line per spec: what most VMs have and which VMs differ
+  const specs: XlsxSheet = {
+    name: "Specs",
+    columns: [
+      { label: "Spec", align: "left" },
+      { label: "Most VMs have" },
+      { label: "VMs like that" },
+      { label: "VMs that differ" },
+      { label: "Which VMs differ (and what they have)", align: "left" },
+    ],
+    rows: COLS.filter((c) => c.spec && usual[c.id]).map((c) => {
+      const odd = known.filter((r) => c.text(r, r.node_info!) !== usual[c.id]);
+      return [
+        `${c.group} ${c.label}`,
+        usual[c.id],
+        known.length - odd.length,
+        { v: odd.length, s: odd.length ? "drift" : "good" },
+        odd.map((r) => `${r.name}: ${c.text(r, r.node_info!) ?? "unknown"}`).join("\n"),
+      ];
+    }),
+  };
+  // the numbers the charts draw, one row per VM that could be checked
+  const usage: XlsxSheet = {
+    name: "Capacity and usage",
+    columns: [
+      { label: "VM", align: "left" },
+      ...["CPU usage (%)", "Memory usage (%)", "Pods used (%)"].map((label) => ({ label, format: '0.0"%"' })),
+      { label: "CPU cores" },
+      ...["Memory (GiB)", "Ephemeral storage (GiB)"].map((label) => ({ label, format: '0.0 "GiB"' })),
+      { label: "Active pods", format: "0" },
+      { label: "Pod capacity", format: "0" },
+    ],
+    rows: known.map((r) => {
+      const n = r.node_info!;
+      return [
+        r.name,
+        r.metrics_available ? n.cpu_percent : null,
+        r.metrics_available ? n.memory_percent : null,
+        pct(r.pods_active, n.pods_capacity),
+        inCores(n.cpu_total_millicores ?? n.cpu_capacity_millicores),
+        inGib(n.memory_total_bytes ?? n.memory_capacity_bytes),
+        inGib(n.disk_capacity_bytes),
+        r.pods_active,
+        n.pods_capacity ?? null,
+      ];
+    }),
+  };
+  const sheet = usage.name;
+  return {
+    sheets: [table, specs, usage],
+    charts: known.length
+      ? [
+          { title: "Usage per VM (%)", sheet, series: [1, 2, 3], max: 100, axis_title: "%", colors: ["2F6FBF", "8B5CF6", "0EA5E9"] },
+          { title: "CPU cores per VM", sheet, series: [4], axis_title: "cores", colors: ["2F6FBF"] },
+          { title: "Memory and disk per VM (GiB)", sheet, series: [5, 6], axis_title: "GiB", colors: ["8B5CF6", "64748B"] },
+          { title: "Pods per VM: active and capacity", sheet, series: [7, 8], axis_title: "pods", colors: ["0EA5E9", "CBD5E1"] },
+        ]
+      : [],
+  };
 }
 
 /** Every VM (a row) and its machine (the columns, in groups): CPU, memory, disk, pod capacity, OS, IDs. */
@@ -208,9 +307,7 @@ export function HardwarePage({ refreshKey }: { refreshKey: number }) {
             <Search size={14} aria-hidden />
             <input className="input" type="search" placeholder="Search VM, IP, kernel…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search VMs" />
           </label>
-          <button type="button" className="btn" onClick={() => exportCsv(rows, cols)} title="Download the rows and columns shown as a CSV file (Excel)">
-            <Download size={15} aria-hidden /> CSV
-          </button>
+          <ExportButtons name="vm-hardware" book={() => buildBook(rows, cols, usual)} disabled={!rows.length || !cols.length} />
         </div>
       </div>
       <div className="toolbar hw-groups" role="group" aria-label="Column groups to show">

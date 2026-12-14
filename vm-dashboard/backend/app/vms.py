@@ -452,15 +452,25 @@ class HardwareRow(BaseModel):
     latency_ms: Optional[int] = None
     metrics_available: bool = False
     shared_cluster: bool = False  # other VMs are nodes of the same cluster
-    pods: int = 0  # pods on the VM now
+    pods: int = 0  # pods on the VM now, finished ones too
+    # Pods that hold a place on the node (all but Completed / Failed / Evicted): what counts against its pod capacity
+    pods_active: int = 0
+    pods_finished: int = 0  # Completed, Failed and Evicted pods that are still listed
     node_info: Optional[NodeInfo] = None
 
 
+FINISHED_PHASES = ("Succeeded", "Failed")  # an evicted pod is Failed
+
+
 def hardware_rows(details: list[VMDetail]) -> list[HardwareRow]:
-    return [
-        HardwareRow(key=vm.key, cluster_id=vm.cluster_id, node=vm.node, name=vm.name, status=vm.status, reason=vm.reason,
-                    reachable=vm.reachable, checked_at=vm.checked_at, server_version=vm.server_version,
-                    latency_ms=vm.latency_ms, metrics_available=vm.metrics_available, shared_cluster=vm.shared_cluster,
-                    pods=vm.counts.pods, node_info=vm.node_info if vm.reachable else None)
-        for vm in sorted(details, key=lambda v: _natural(v.name))
-    ]
+    rows = []
+    for vm in sorted(details, key=lambda v: _natural(v.name)):
+        phases = [p.phase for s in vm.services for p in s.pods]
+        finished = sum(ph in FINISHED_PHASES for ph in phases)
+        rows.append(HardwareRow(
+            key=vm.key, cluster_id=vm.cluster_id, node=vm.node, name=vm.name, status=vm.status, reason=vm.reason,
+            reachable=vm.reachable, checked_at=vm.checked_at, server_version=vm.server_version,
+            latency_ms=vm.latency_ms, metrics_available=vm.metrics_available, shared_cluster=vm.shared_cluster,
+            pods=vm.counts.pods, pods_active=len(phases) - finished, pods_finished=finished,
+            node_info=vm.node_info if vm.reachable else None))
+    return rows
