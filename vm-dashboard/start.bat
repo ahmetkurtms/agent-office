@@ -12,7 +12,7 @@ if not exist backend\.venv (
 )
 
 rem Is the UI build missing or older than any of its source files?
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$b = Get-Item 'frontend\dist\index.html' -ErrorAction SilentlyContinue; if (-not $b) { exit 1 }; $new = Get-ChildItem 'frontend\src','frontend\index.html','frontend\package.json','frontend\package-lock.json','frontend\vite.config.ts','frontend\tsconfig.json' -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $b.LastWriteTime } | Select-Object -First 1; if ($new) { exit 1 }"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$b = Get-Item 'frontend\dist\index.html' -ErrorAction SilentlyContinue; if (-not $b) { exit 1 }; $new = Get-ChildItem '..\ui','frontend\src','frontend\index.html','frontend\package.json','frontend\package-lock.json','frontend\vite.config.ts','frontend\tsconfig.json' -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $b.LastWriteTime } | Select-Object -First 1; if ($new) { exit 1 }"
 if not errorlevel 1 goto :run
 
 rem Install packages on the first build, and again when the dependency list changed.

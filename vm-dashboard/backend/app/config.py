@@ -20,6 +20,7 @@ FRONTEND_DIST = REPO_ROOT / "frontend" / "dist"
 HUB_ROOT = REPO_ROOT.parent
 HOME_DIR = HUB_ROOT / "home"
 OFFICE_DIR = HUB_ROOT / "office"
+UI_DIR = HUB_ROOT / "ui"  # the shared UltraCU tokens (tokens.css), linked by every tool
 
 
 class Settings(BaseModel):
