@@ -193,7 +193,7 @@ export function buildBook(m: PodVersionMatrix, rows: PodVersionRow[], cols: PodV
         onTop,
         { v: running.length - onTop, s: running.length - onTop ? "drift" : null },
         known.length - running.length,
-        c.versions.map(ver).join(", "),
+        { v: c.versions.map(ver).join(", "), s: c.differs ? "drift" : null },
         { v: c.differs ? "Yes" : "No", s: c.differs ? "drift" : "good" },
       ];
     }),
@@ -206,7 +206,9 @@ export function buildBook(m: PodVersionMatrix, rows: PodVersionRow[], cols: PodV
       const top = c.usual ?? c.versions[0];
       return c.versions.map((v): XlsxCell[] => {
         const on = known.filter((r) => r.cells[c.name] && cellVersions(r.cells[c.name]).includes(v)).map((r) => r.name);
-        return [c.name, ver(v), v === top ? "Yes" : { v: "No", s: "drift" }, on.length, on.join(", ")];
+        // a version most VMs do not run is amber across its line, as on the Pod versions sheet
+        const s = v === top ? null : ("drift" as const);
+        return [c.name, { v: ver(v), s }, { v: v === top ? "Yes" : "No", s }, { v: on.length, s }, { v: on.join(", "), s }];
       });
     }),
   };

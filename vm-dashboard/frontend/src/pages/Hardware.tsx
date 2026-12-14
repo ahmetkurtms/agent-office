@@ -136,6 +136,21 @@ type Dir = "asc" | "desc";
 const STATUS_TONE = { healthy: "good", unhealthy: "bad", warning: "drift" } as const;
 const statusCell = (r: HardwareRow): XlsxCell => ({ v: STATUS_LABEL[r.status], s: STATUS_TONE[r.status as keyof typeof STATUS_TONE] ?? "muted" });
 
+/** One value of a VM for the exports, highlighted by the same rules on every sheet: amber for a spec most VMs do not
+ *  have or a cordoned node; red for a failing condition, usage over its limit (badAt) or a node out of pod places. */
+function exportCell(c: Col, r: HardwareRow, n: NodeInfo, usual: Record<string, string | null>): XlsxCell {
+  const text = c.text(r, n);
+  const v = c.x ? c.x(r, n) : text;
+  const odd = c.spec && usual[c.id] && text !== usual[c.id];
+  const bad =
+    (c.id === "conditions" && text !== "All OK") ||
+    (c.badAt != null && typeof v === "number" && v >= c.badAt) ||
+    (c.id === "pods" && n.pods_capacity != null && r.pods_active >= n.pods_capacity);
+  return { v, s: odd || (c.id === "sched" && n.unschedulable) ? "drift" : bad ? "bad" : null };
+}
+
+const col = (id: string) => COLS.find((c) => c.id === id)!;
+
 /** The table as shown (numbers stay numbers; Excel shows them with their unit), how alike the VMs are, and charts. */
 export function buildBook(rows: HardwareRow[], cols: Col[], usual: Record<string, string | null>): XlsxBook {
   const table: XlsxSheet = {
@@ -152,14 +167,7 @@ export function buildBook(rows: HardwareRow[], cols: Col[], usual: Record<string
       return [
         r.name,
         statusCell(r),
-        ...cols.map((c): XlsxCell => {
-          const text = c.text(r, n);
-          const odd = c.spec && usual[c.id] && text !== usual[c.id];
-          const bad = c.id === "conditions" && text !== "All OK";
-          const v = c.x ? c.x(r, n) : text;
-          const high = c.badAt != null && typeof v === "number" && v >= c.badAt;
-          return { v, s: odd ? "drift" : bad || high ? "bad" : c.id === "sched" && n.unschedulable ? "drift" : null };
-        }),
+        ...cols.map((c) => exportCell(c, r, n, usual)),
       ];
     }),
   };
@@ -181,35 +189,19 @@ export function buildBook(rows: HardwareRow[], cols: Col[], usual: Record<string
         usual[c.id],
         known.length - odd.length,
         { v: odd.length, s: odd.length ? "drift" : "good" },
-        odd.map((r) => `${r.name}: ${c.text(r, r.node_info!) ?? "unknown"}`).join("\n"),
+        { v: odd.map((r) => `${r.name}: ${c.text(r, r.node_info!) ?? "unknown"}`).join("\n"), s: odd.length ? "drift" : null },
       ];
     }),
   };
-  // the numbers the charts draw, one row per VM that could be checked
+  // the numbers the charts draw, one row per VM that could be checked; highlighted as on the Hardware sheet
+  const charted: [string, string][] = [
+    ["cpu-pct", "CPU usage (%)"], ["mem-pct", "Memory usage (%)"], ["pods-pct", "Pods used (%)"], ["cpu-total", "CPU cores"],
+    ["mem-total", "Memory (GiB)"], ["disk-total", "Ephemeral storage (GiB)"], ["pods", "Active pods"], ["pods-cap", "Pod capacity"],
+  ];
   const usage: XlsxSheet = {
     name: "Capacity and usage",
-    columns: [
-      { label: "VM", align: "left" },
-      ...["CPU usage (%)", "Memory usage (%)", "Pods used (%)"].map((label) => ({ label, format: '0.0"%"' })),
-      { label: "CPU cores" },
-      ...["Memory (GiB)", "Ephemeral storage (GiB)"].map((label) => ({ label, format: '0.0 "GiB"' })),
-      { label: "Active pods", format: "0" },
-      { label: "Pod capacity", format: "0" },
-    ],
-    rows: known.map((r) => {
-      const n = r.node_info!;
-      return [
-        r.name,
-        r.metrics_available ? n.cpu_percent : null,
-        r.metrics_available ? n.memory_percent : null,
-        pct(r.pods_active, n.pods_capacity),
-        inCores(n.cpu_total_millicores ?? n.cpu_capacity_millicores),
-        inGib(n.memory_total_bytes ?? n.memory_capacity_bytes),
-        inGib(n.disk_capacity_bytes),
-        r.pods_active,
-        n.pods_capacity ?? null,
-      ];
-    }),
+    columns: [{ label: "VM", align: "left" }, ...charted.map(([id, label]) => ({ label, format: col(id).fmt }))],
+    rows: known.map((r) => [r.name, ...charted.map(([id]) => exportCell(col(id), r, r.node_info!, usual))]),
   };
   const sheet = usage.name;
   return {
