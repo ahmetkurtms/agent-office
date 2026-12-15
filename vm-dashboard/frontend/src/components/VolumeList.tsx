@@ -56,11 +56,7 @@ function summary(r: DeleteVolumesResult): { tone: "ok" | "note" | "error"; text:
   const notDone = r.results.filter((x) => x.outcome !== "deleted" && x.outcome !== "gone");
   const parts: string[] = [];
   if (r.deleted > 0)
-    parts.push(
-      r.demo
-        ? `Deleted ${plural(r.deleted, "volume")} (demo data: nothing was really deleted, they are hidden until the app restarts).`
-        : `Deleted ${plural(r.deleted, "volume")}.`,
-    );
+    parts.push(`Deleted ${plural(r.deleted, "volume")}.`);
   const byReason = new Map<string, VolumeDeleteResult[]>();
   for (const x of notDone) byReason.set(x.detail ?? x.outcome, [...(byReason.get(x.detail ?? x.outcome) ?? []), x]);
   for (const [why, list] of byReason) {

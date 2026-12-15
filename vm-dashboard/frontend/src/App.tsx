@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronRight, CircleAlert, Clock, FlaskConical, KeyRound, Loader2, Plus, RefreshCw, Server, Settings } from "lucide-react";
+import { ArrowLeft, ChevronRight, CircleAlert, Clock, KeyRound, Loader2, Plus, RefreshCw, Server, Settings } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, useNavifyJobs, usePolling } from "./api";
 import { Intro } from "./components/Intro";
@@ -85,7 +85,7 @@ export default function App() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [refreshError, setRefreshError] = useState<string | null>(null);
   // Navify downloads run in the backend: the overview picks up each VM as its job moves on
-  const navify = useNavifyJobs(!!overview.data && !overview.data.demo, () => overview.reload());
+  const navify = useNavifyJobs(!!overview.data, () => overview.reload());
   const navifyPending = navify.jobs.filter(jobPending).length;
   const navifyFailed = navify.jobs.filter((j) => j.state === "failed").length;
 
@@ -107,9 +107,9 @@ export default function App() {
   useEffect(() => setBusyBackend(backendWorking), [backendWorking]);
   const activeKey = clusterId && node ? `${clusterId}/${node}` : null;
   const activeVM = o?.vms.find((v) => v.key === activeKey);
-  // No VM yet (and not demo data): the home page is the Add VMs page, greeting. It stays while VMs come in, so
+  // No VM yet: the home page is the Add VMs page, greeting. It stays while VMs come in, so
   // the progress of the ones still downloading does not vanish, until "Go to the dashboard" or another page.
-  const firstRun = !!o && !o.demo && o.vms.length === 0;
+  const firstRun = !!o && o.vms.length === 0;
   const onHome = !onSettings && !onAdd && !onVersions && !onHardware && !onRelease && !clusterId;
   const [welcome, setWelcome] = useState(false);
   useEffect(() => {
@@ -212,8 +212,8 @@ export default function App() {
               <button
                 className="btn"
                 onClick={openAdd}
-                disabled={!o || o.demo}
-                title={o?.demo ? "Not available with demo data" : "Add VMs from Navify or from a kubeconfig"}
+                disabled={!o}
+                title="Add VMs from Navify or from a kubeconfig"
               >
                 <Plus size={16} aria-hidden /> Add VM
               </button>
@@ -245,11 +245,6 @@ export default function App() {
           <a className="btn small-btn" href="#/add">
             Paste a new token
           </a>
-        </div>
-      )}
-      {o?.demo && (
-        <div className="demo-banner" role="note">
-          <FlaskConical size={14} aria-hidden /> Demo data: a simulated fleet. Start without <code>--demo</code> to see your clusters.
         </div>
       )}
       <main className="content">

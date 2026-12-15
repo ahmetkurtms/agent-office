@@ -1,7 +1,7 @@
 """Reads one cluster's state (read-only) and turns it into a ClusterSnapshot. (Deleting pods is in podactions,
 deleting Released volumes in volumes.)
 
-Two steps, so the demo can feed simulated raw state through exactly the same rules:
+Two steps, so the tests can feed simulated raw state through exactly the same rules:
   fetch_raw()       Kubernetes API  -> RawState (raw JSON, as `kubectl get -o json` returns it)
   build_snapshot()  RawState        -> ClusterSnapshot (classified, grouped, counted)
 """

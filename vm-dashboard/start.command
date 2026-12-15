@@ -1,6 +1,6 @@
 #!/bin/bash
 # Starts the VM Dashboard at http://127.0.0.1:8000 (macOS and Linux).
-# On a Mac, double-click this file in Finder. From a terminal: ./start.command [--demo] [--port 8080]
+# On a Mac, double-click this file in Finder. From a terminal: ./start.command [--port 8080]
 # First run sets up the Python environment. The UI is (re)built whenever its source is newer than the
 # last build, for example after a git pull.
 

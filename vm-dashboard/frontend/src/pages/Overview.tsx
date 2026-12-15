@@ -370,13 +370,12 @@ export function OverviewPage({ overview, onAddVM, onRemoved }: Props) {
         <h2>No clusters yet</h2>
         <p className="muted">Add one by uploading its kubeconfig file or pasting the kubeconfig text.</p>
         <p>
-          <button className="btn primary" onClick={onAddVM} disabled={overview.demo}>
+          <button className="btn primary" onClick={onAddVM}>
             <Plus size={15} aria-hidden /> Add VM
           </button>
         </p>
         <p className="muted small">
-          You can also put kubeconfig files in the app's <code>kubeconfigs/</code> folder. To try the dashboard without
-          clusters, run <code>start.bat --demo</code>.
+          You can also put kubeconfig files in the app's <code>kubeconfigs/</code> folder.
         </p>
         <p className="faint small">Currently looking in: {overview.kubeconfig_sources.join(", ") || "nothing"}</p>
       </div>
@@ -398,7 +397,7 @@ export function OverviewPage({ overview, onAddVM, onRemoved }: Props) {
     });
   // only what is on screen and can be removed counts as picked (a filter may hide earlier picks)
   const picked = shown.filter((v) => selected.has(v.key) && v.kubeconfig_file);
-  const selectable = !overview.demo && vms.some((v) => v.kubeconfig_file);
+  const selectable = vms.some((v) => v.kubeconfig_file);
 
   /** Removes the kubeconfig file of each picked cluster, as the VM page's Remove VM does. Every cluster from
    *  the same file goes with it, so the confirmation names them all. */

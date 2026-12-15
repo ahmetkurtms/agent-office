@@ -1,5 +1,5 @@
 """Deleting pods: finished ones only if they are still finished, or any one pod / a namespace's pods; always with
-the uid as a precondition; fake in demo mode."""
+the uid as a precondition; faked on the test fleet."""
 
 import json
 from types import SimpleNamespace
@@ -9,7 +9,7 @@ from kubernetes.client.exceptions import ApiException
 
 from app import podactions
 from app.config import Settings
-from app.demo import DISK_BEFORE, DISK_NOW, FORBIDDEN, HEALTHY, DemoFleet, demo_refs, demo_vm
+from .fleet import DISK_BEFORE, DISK_NOW, FORBIDDEN, HEALTHY, FakeFleet, fleet_app, fleet_refs, fleet_vm
 from app.main import create_app
 
 EVICTED = {"phase": "Failed", "reason": "Evicted"}
@@ -94,16 +94,12 @@ def test_any_pod_is_deleted_when_no_kinds_are_given(monkeypatch):
     assert core.deleted == [("ns", "running", "u1"), ("ns", "evicted", "u2")]
 
 
-def _demo(tmp_path):
-    settings = Settings(kubeconfigs=[], db_path=str(tmp_path / "d.db"), kubeconfig_dir=str(tmp_path / "kc"),
-                        interval_minutes=60)
-    api = TestClient(create_app(settings, start_scheduler=False, demo=True))
-    api.post("/api/refresh")  # as the app does when it starts: the seeded history ends an interval ago
-    return api
+def _fleet(tmp_path):
+    return fleet_app(tmp_path)
 
 
 def _url(name):
-    vm = demo_vm(name)
+    vm = fleet_vm(name)
     return f"/api/vms/{vm.id}/{vm.node}"
 
 
@@ -111,15 +107,15 @@ def _evicted(vm):
     return [p["name"] for s in vm["services"] for p in s["pods"] if p["status"] == "evicted"]
 
 
-def test_demo_deletes_per_service_and_whole_vm(tmp_path):
-    with _demo(tmp_path) as api:
+def test_fleet_deletes_per_service_and_whole_vm(tmp_path):
+    with _fleet(tmp_path) as api:
         url = _url(DISK_BEFORE)  # its disk was full earlier: 104 evicted pods were left behind
         vm = api.get(url).json()
         assert vm["can_delete_evicted"] and len(_evicted(vm)) == 104 and vm["status"] == "unhealthy"
         assert api.post(f"{url}/delete-evicted", json={"service": "navify-anywhere-openebs/Deployment/nope"}).status_code == 404
         r = api.post(f"{url}/delete-evicted",
                      json={"service": "navify-anywhere-openebs/Deployment/openebs-localpv-provisioner"}).json()
-        assert r["deleted"] == 14 and r["demo"] and {x["outcome"] for x in r["results"]} == {"deleted"}
+        assert r["deleted"] == 14 and {x["outcome"] for x in r["results"]} == {"deleted"}
         vm = api.get(url).json()
         assert len(_evicted(vm)) == vm["counts"]["pods_evicted"] == 90
 
@@ -129,14 +125,14 @@ def test_demo_deletes_per_service_and_whole_vm(tmp_path):
         assert sorted(x["name"] for x in r["results"]) == sorted(before) and r["deleted"] == 90
         vm = api.get(url).json()
         assert _evicted(vm) == [] and vm["status"] == "healthy" and "evicted" not in vm["reason"]
-        assert api.post(f"{url}/delete-evicted", json={}).json() == {"results": [], "deleted": 0, "demo": True}
+        assert api.post(f"{url}/delete-evicted", json={}).json() == {"results": [], "deleted": 0}
         # other VMs are untouched
         assert len(_evicted(api.get(_url(DISK_NOW)).json())) > 80
 
 
-def test_demo_unreachable_vm_and_setting_off(tmp_path):
-    with _demo(tmp_path) as api:
-        assert api.get(f"/api/vms/{demo_vm(FORBIDDEN).id}/_").json()["can_delete_evicted"] is False  # unreachable
+def test_fleet_unreachable_vm_and_setting_off(tmp_path):
+    with _fleet(tmp_path) as api:
+        assert api.get(f"/api/vms/{fleet_vm(FORBIDDEN).id}/_").json()["can_delete_evicted"] is False  # unreachable
         assert api.put("/api/settings", json={"allow_deleting_evicted_pods": False}).status_code == 200
         url = _url(DISK_BEFORE)
         assert api.get(url).json()["can_delete_evicted"] is False
@@ -145,9 +141,9 @@ def test_demo_unreachable_vm_and_setting_off(tmp_path):
         assert len(_evicted(api.get(url).json())) == 104
 
 
-def test_demo_fleet_skips_pods_that_are_not_evicted(tmp_path):
-    fleet = DemoFleet()
-    ref = next(r for r in demo_refs() if r.name == HEALTHY)
+def test_fleet_skips_pods_that_are_not_evicted(tmp_path):
+    fleet = FakeFleet()
+    ref = next(r for r in fleet_refs() if r.name == HEALTHY)
     raw = fleet._raw(ref.id, fleet.t0)
     running = raw.pods[0]["metadata"]
     [r] = fleet.delete_evicted(ref, Settings(), [(running["namespace"], running["name"])])
@@ -159,20 +155,20 @@ def _pods(vm, ns=None):
     return [(p["namespace"], p["name"]) for s in vm["services"] for p in s["pods"] if ns is None or p["namespace"] == ns]
 
 
-def test_demo_deletes_one_running_pod(tmp_path):
-    with _demo(tmp_path) as api:
+def test_fleet_deletes_one_running_pod(tmp_path):
+    with _fleet(tmp_path) as api:
         url = _url(HEALTHY)
         vm = api.get(url).json()
         ns, name = next((p["namespace"], p["name"]) for s in vm["services"] for p in s["pods"] if p["phase"] == "Running")
         assert api.post(f"{url}/delete-namespace-pods", json={"namespace": ns, "pod": "nope"}).status_code == 404
         r = api.post(f"{url}/delete-namespace-pods", json={"namespace": ns, "pod": name}).json()
-        assert r["deleted"] == 1 and r["demo"] and [(x["name"], x["outcome"]) for x in r["results"]] == [(name, "deleted")]
+        assert r["deleted"] == 1 and [(x["name"], x["outcome"]) for x in r["results"]] == [(name, "deleted")]
         left = _pods(api.get(url).json())
         assert (ns, name) not in left and len(left) == len(_pods(vm)) - 1
 
 
-def test_demo_deletes_every_pod_of_a_namespace(tmp_path):
-    with _demo(tmp_path) as api:
+def test_fleet_deletes_every_pod_of_a_namespace(tmp_path):
+    with _fleet(tmp_path) as api:
         url = _url(HEALTHY)
         vm = api.get(url).json()
         counts: dict[str, int] = {}
@@ -187,12 +183,12 @@ def test_demo_deletes_every_pod_of_a_namespace(tmp_path):
         after = api.get(url).json()
         assert _pods(after, ns) == [] and sorted(_pods(after)) == sorted(other)
         # an empty namespace has nothing left to delete; other VMs are untouched
-        assert api.post(f"{url}/delete-namespace-pods", json={"namespace": ns}).json() == {"results": [], "deleted": 0, "demo": True}
+        assert api.post(f"{url}/delete-namespace-pods", json={"namespace": ns}).json() == {"results": [], "deleted": 0}
         assert _pods(api.get(_url(DISK_NOW)).json())
 
 
-def test_demo_namespace_pods_need_the_setting(tmp_path):
-    with _demo(tmp_path) as api:
+def test_fleet_namespace_pods_need_the_setting(tmp_path):
+    with _fleet(tmp_path) as api:
         url = _url(HEALTHY)
         ns, name = _pods(api.get(url).json())[0]
         assert api.put("/api/settings", json={"allow_deleting_evicted_pods": False}).status_code == 200

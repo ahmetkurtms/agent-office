@@ -8,7 +8,7 @@ import pytest
 
 from app.export_xlsx import Workbook, render
 
-from .test_podactions import _demo
+from .test_podactions import _fleet
 
 BOOK = {
     "sheets": [
@@ -60,7 +60,7 @@ def test_bad_requests():
 
 
 def test_api(tmp_path):
-    api = _demo(tmp_path)
+    api = _fleet(tmp_path)
     r = api.post("/api/export/xlsx?filename=vm hardware.xlsx", json=BOOK)
     assert r.status_code == 200 and r.content[:2] == b"PK"
     assert 'filename="vm_hardware.xlsx"' in r.headers["content-disposition"]

@@ -34,8 +34,7 @@ every pod of a namespace), when you ask it to.
   connection on the Home page, whose token needs **Variable Groups (Read)**; when it is missing, refused or lacks that
   scope the page says so. A read is kept for 5 minutes (**Read again** reads at once); **Open in Azure DevOps** opens
   the group. Secret variables show as *secret*: Azure DevOps never gives out their values. Which variables, and their
-  display names, are set by `release_variables`. CSV and Excel exports as below. With `--demo` only the VMs are
-  made up: this page still reads the real group from Azure DevOps.
+  display names, are set by `release_variables`. CSV and Excel exports as below.
 - **Exports** (both views): **CSV** is the table as shown. **Excel + charts** is a workbook of what is shown: the table
   (an Excel table with a filter on each column, amber where the page is amber, numbers as numbers), a summary, and
   native Excel charts on a *Charts* sheet. Pod versions adds *Services* (how many VMs run the most common version,
@@ -85,8 +84,7 @@ every pod of a namespace), when you ask it to.
     with each line (in your time zone), **Previous container** the run before the last restart (what a
     crashing container printed), **Wrap** wraps long lines. Search (Ctrl+F; Enter / Shift+Enter for the
     next / previous match) marks every match. **Download** saves the lines shown or the whole log (up to 20 MiB).
-    A container that has not started has no logs yet: the panel shows what Kubernetes says. With `--demo` the
-    lines are made up.
+    A container that has not started has no logs yet: the panel shows what Kubernetes says.
 - **What to do:** for each problem, the app suggests a fix, with commands ready to paste
   (see [Recommendations](#recommendations)).
 - **Settings page** (⚙ top right): the `config.yaml` options as simple choices (the theme is set in UltraCU's Settings, for every tool): check interval,
@@ -112,8 +110,8 @@ every pod of a namespace), when you ask it to.
   for a pod that has already stopped, Kubernetes simply deletes it. Each pod is read again just before and
   removed only if it has still finished as one of the ticked kinds (the request carries its uid), so running
   pods are never touched. The VM is checked again right after, and the page says what was
-  deleted and what was not (for example when your kubeconfig's user may not evict pods). With `--demo` nothing is really deleted: the pods
-  are hidden until the app restarts. Turn it off with `allow_deleting_evicted_pods: false`.
+  deleted and what was not (for example when your kubeconfig's user may not evict pods). Turn it off with
+  `allow_deleting_evicted_pods: false`.
 - **Delete a pod or a namespace's pods:** in a service's open row, the 🗑 at the end of each pod row deletes
   that pod, whatever its state. With a namespace chosen above the services, **Delete all N pods in
   *namespace*** deletes every pod of that namespace on this VM, running ones too (pods on other VMs of the
@@ -130,8 +128,7 @@ every pod of a namespace), when you ask it to.
   nothing can use them again. Tick them (the box in the header ticks all) and **Delete N volumes**; an "Are you
   sure?" lists them first. Each is read again just before and deleted only if it is still Released (the request
   carries its uid); volumes in any other state are never deleted. Only the PersistentVolume goes: with Retain the
-  data stays in its folder until you remove it. With `--demo` the volumes are hidden until the app restarts. Turn
-  it off with `allow_deleting_released_volumes: false` (`allow_deleting_evicted_pods: false` turns it off too).
+  data stays in its folder until you remove it. Turn it off with `allow_deleting_released_volumes: false` (`allow_deleting_evicted_pods: false` turns it off too).
 - **History:** every check is kept in SQLite (`data/dashboard.db`) for 7 days; each VM page's recent changes
   come from it.
 
@@ -183,13 +180,6 @@ forwarded to `/vm/#/vm/...`.
 The first check runs at startup. After that it runs every 15 minutes, or whenever you press
 **Check all VMs now** / **Check this VM now**.
 
-**Just looking?** Double-click `start-demo.bat` (or run `start.bat --demo`). It shows a simulated fleet
-of 12 VMs shaped after checks of a real one (made-up names, addresses and registry): single-node Talos
-clusters with the same platform and about 100 services each, some with the problems seen there (disk
-pressure with ~100 evicted pods, a crashing Keycloak, pods that cannot be scheduled, a VM that answers 403,
-one on the previous release, a stuck rollout), with 24 hours of history. It needs no clusters, and adding
-VMs is turned off in demo mode.
-
 ## Quick start (macOS)
 
 1. Install Python 3.10+ and Node.js if you don't have them: `brew install python node` (the `python3` that
@@ -198,11 +188,11 @@ VMs is turned off in demo mode.
    Python environment and builds the UI, and later starts rebuild it when the UI changed. Stop the app with Ctrl+C or by closing the Terminal window.
 3. Open http://127.0.0.1:8000/vm/ (or the **VM Dashboard** tab of http://127.0.0.1:8000) and add VMs as above.
 
-For the demo, double-click `start-demo.command` (or run `./start.command --demo`). The same scripts work on Linux.
+The same script works on Linux.
 
 If macOS says the file "cannot be opened because it is from an unidentified developer" (this happens when the
 project was downloaded as a ZIP), right-click it and choose **Open** once. If it says "permission denied", run
-`chmod +x start.command start-demo.command` in the project folder.
+`chmod +x start.command` in the project folder.
 
 ## Adding VMs
 
@@ -232,8 +222,7 @@ delete its file from that folder.
 
 The token is saved on this computer only, in `data/navify-token` (next to the history database; git ignores
 `data/`), so you paste it once: after a restart the page is still connected and kubeconfig renewal can use it
-right away. It is only sent to the Navify API and never shown back. **Use another token** deletes the file. Demo
-data never reads or writes it.
+right away. It is only sent to the Navify API and never shown back. **Use another token** deletes the file.
 
 **When the token expires.** The app checks the saved token when it starts and every 15 minutes, and every call to
 Navify (listing, adding, renewing) tells it too. Once Navify refuses it (401/403, as with an expired or revoked
@@ -465,7 +454,8 @@ cd frontend && npm run dev     # UI with hot reload at http://127.0.0.1:5173/vm/
 | `backend/app/clusters.py` | Finds kubeconfig contexts and builds API clients |
 | `backend/app/collector.py` | The read-only API calls |
 | `backend/app/podlogs.py` | Reading a pod's logs, as OpenLens' Logs tab |
-| `backend/app/podactions.py` | Deleting pods: finished ones, one pod, a namespace's (the only write) |
+| `backend/app/podactions.py` | Deleting pods: finished ones, one pod, a namespace's (one of the two writes) |
+| `backend/app/volumes.py` | Persistent Volumes, and deleting Released ones (the other write) |
 | `backend/app/health.py` | Pure health rules (unit-tested) |
 | `backend/app/grouping.py` | Maps each pod to its owning workload |
 | `backend/app/store.py` | SQLite history and the change log |

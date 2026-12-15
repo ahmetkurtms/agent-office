@@ -183,9 +183,8 @@
       el('span', { className:'dot', style:'--c:var(--healthy)' }, count('healthy') + ' healthy'),
       attention ? el('span', { className:'dot', style:'--c:var(--unhealthy)' }, attention + ' need attention') : null,
       el('span', { className:'muted' }, o.running ? 'checking now…' : 'checked ' + ago(o.last_run_at)),
-      o.demo ? el('span', { className:'muted' }, 'demo data') : null,
     );
-    if (!vms.length && !o.demo) box.replaceChildren(el('span', {}, 'No VMs yet: add them from Navify or a kubeconfig'));
+    if (!vms.length) box.replaceChildren(el('span', {}, 'No VMs yet: add them from Navify or a kubeconfig'));
   }
   function renderSyncCard() {
     const box = $('sync-live');
@@ -310,7 +309,7 @@
       'Navify Control Plane Console › Tokens › Create Token.');
     const m = message(), save = el('button', { className:'btn primary', type:'button' }, 'Connect'), remove = el('button', { className:'btn link', type:'button' }, 'Remove');
     const available = s && s.available;
-    if (!available) { input.disabled = save.disabled = remove.disabled = true; say(m, s ? 'Not needed with demo data.' : ''); }
+    if (!available) { input.disabled = save.disabled = remove.disabled = true; say(m, s ? 'Only possible when the app listens on 127.0.0.1.' : ''); }
     if (tok.state === 'none') remove.hidden = true;
     if (tok.state === 'expired' && tok.message) say(m, tok.message, true);
     save.onclick = () => busy([save, remove], async () => {
@@ -648,7 +647,7 @@
         const fix = done ? null : el('button', { className:'btn', type:'button', onclick:() => goStep(k) }, 'Connect');
         return el('li', {},
           el('div', {}, el('b', {}, s.name), el('span', { className:'muted' }, ' · for ' + s.opens)),
-          done ? pill(notNeeded ? 'Not needed (demo data)' : 'Connected', 'ok') : pill(s.optional ? 'Skipped (optional)' : 'Not connected yet', s.optional ? '' : 'warn'),
+          done ? pill(notNeeded ? 'Not available here' : 'Connected', 'ok') : pill(s.optional ? 'Skipped (optional)' : 'Not connected yet', s.optional ? '' : 'warn'),
           fix);
       });
       const tool = (tab, name) => isOpen(tab)
@@ -667,8 +666,8 @@
     } else {
       const done = stepDone(st), skipped = st.id === 'navify' && state.navify && !navifyNeeded();
       const c = skipped
-        ? el('article', { className:'conn compact' }, el('div', { className:'conn-head' }, el('h3', {}, 'Navify'), pill('Not needed', 'ok')),
-            el('p', { className:'conn-detail' }, 'The VM Dashboard runs on demo data here, so it needs no Navify token.'))
+        ? el('article', { className:'conn compact' }, el('div', { className:'conn-head' }, el('h3', {}, 'Navify'), pill('Not available here', 'ok')),
+            el('p', { className:'conn-detail' }, 'The app does not listen on 127.0.0.1 only, so a Navify token cannot be added here.'))
         : st.card();
       c.dataset.conn = st.id;
       const guide = el('div', { className:'setup-guide' },

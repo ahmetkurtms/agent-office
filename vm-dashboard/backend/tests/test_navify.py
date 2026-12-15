@@ -166,14 +166,12 @@ def test_navify_status(tmp_path, navify_url):
         assert after.json()["pasted_token"] is True and "good-token" not in after.text
         api.post("/api/navify/token", json={"token": None})
         assert api.get("/api/navify/status").json()["pasted_token"] is False
-    with _app(tmp_path, navify_url, demo=True) as api:
-        assert api.get("/api/navify/status").json()["available"] is False
     assert FakeNavify.seen == []
 
 
 def test_pasted_token_is_kept_for_the_next_run(tmp_path, navify_url):
     """A pasted token is saved next to the database, so a restarted app still uses it; removing it (or a token
-    Navify refuses, which the page removes) deletes the file. Demo data never reads or writes it."""
+    Navify refuses, which the page removes) deletes the file."""
     saved = tmp_path / "navify-token"
     with _app(tmp_path, navify_url) as api:
         api.post("/api/navify/token", json={"token": "Bearer good-token"})
@@ -185,10 +183,6 @@ def test_pasted_token_is_kept_for_the_next_run(tmp_path, navify_url):
         assert status.json()["pasted_token"] is True and "good-token" not in status.text
         r = api.post("/api/navify/edges", json={})
         assert r.status_code == 200 and FakeNavify.seen[-1][2] == "Bearer good-token"
-
-    with _app(tmp_path, navify_url, demo=True) as api:
-        assert api.get("/api/navify/status").json()["pasted_token"] is False  # demo ignores it
-    assert saved.exists()  # and leaves it alone
 
     with _app(tmp_path, navify_url) as api:
         api.post("/api/navify/token", json={"token": None})
@@ -244,8 +238,6 @@ def test_token_state_follows_what_navify_says(tmp_path, navify_url):
 
     with _app(tmp_path, navify_url) as api:  # after a restart it is unchecked until tried
         assert api.get("/api/navify/status").json()["token"]["state"] == "unchecked"
-    with _app(tmp_path, navify_url, demo=True) as api:
-        assert api.get("/api/overview").json()["navify_token"] is None  # demo data has no token to warn about
 
 
 def test_check_token(tmp_path, navify_url):
@@ -280,6 +272,4 @@ def test_navify_is_guarded(tmp_path, navify_url):
     with _app(tmp_path, navify_url) as api:
         evil = api.post("/api/navify/edges", json={}, headers={"Origin": "https://evil.example"})
         assert evil.status_code == 403
-    with _app(tmp_path, navify_url, demo=True) as api:
-        assert api.post("/api/navify/edges", json={}).status_code == 409
     assert FakeNavify.seen == []  # nothing reached Navify

@@ -318,7 +318,6 @@ export interface VolumeDeleteResult {
 export interface DeleteVolumesResult {
   results: VolumeDeleteResult[];
   deleted: number; // deleted or already gone
-  demo: boolean; // nothing was really deleted: the demo only hides the volumes
 }
 
 export interface PodDeleteResult {
@@ -335,11 +334,9 @@ export const FINISHED_KINDS: FinishedKind[] = ["evicted", "succeeded", "failed"]
 export interface DeletePodsResult {
   results: PodDeleteResult[];
   deleted: number; // deleted or already gone
-  demo: boolean; // nothing was really deleted: the demo only hides the pods
 }
 
 export interface Overview {
-  demo: boolean;
   interval_minutes: number;
   default_namespace: string; // the VM page's service list starts on this namespace when the VM has it
   evicted_unhealthy_count: number; // a VM with this many evicted pods or more is Unhealthy
@@ -350,7 +347,7 @@ export interface Overview {
   checking: string[]; // clusters being checked now, by any check (ids): one just added, one just renewed...
   kubeconfig_sources: string[];
   recommendations_error: string | null;
-  navify_token: NavifyTokenStatus | null; // null with demo data
+  navify_token: NavifyTokenStatus | null;
   vms: VMSummary[];
 }
 
@@ -419,7 +416,7 @@ export interface NavifyStatus {
   token: NavifyTokenStatus;
   api_url: string;
   filters: string[]; // only edges whose name contains one of these are listed
-  available: boolean; // false with demo data, or when the app does not listen on 127.0.0.1
+  available: boolean; // false when the app does not listen on 127.0.0.1
 }
 
 /** An edge being added from Navify in the background (the backend keeps going when the dialog or page closes). */
@@ -451,7 +448,6 @@ export interface EditableSettings {
 }
 
 export interface SettingsView {
-  demo: boolean;
   can_save: boolean;
   config_path: string;
   values: EditableSettings;

@@ -3,8 +3,8 @@ from datetime import timedelta
 from fastapi.testclient import TestClient
 
 from app.config import Settings
-from app.demo import (DISK_BEFORE, DISK_NOW, FORBIDDEN, HEALTHY, IDP_CRASH, MAINTENANCE, NO_CPU, PLATFORM_ONLY, PREVIOUS,
-                      REINSTALL, REPUSHED, ROLLOUT, DemoFleet, demo_vm)
+from .fleet import (DISK_BEFORE, DISK_NOW, FORBIDDEN, HEALTHY, IDP_CRASH, MAINTENANCE, NO_CPU, PLATFORM_ONLY, PREVIOUS,
+                      REINSTALL, REPUSHED, ROLLOUT, FakeFleet, fleet_vm, fleet_app)
 from app.grouping import group_services
 from app.health import classify_node, classify_pod
 from app.main import create_app
@@ -16,8 +16,8 @@ from .factories import NOW, node, pod
 SETTINGS = Settings(kubeconfigs=[])
 
 
-def _demo_vms(at=NOW):
-    fleet = DemoFleet(NOW)
+def _fleet_vms(at=NOW):
+    fleet = FakeFleet(NOW)
     out = {}
     for ref in fleet.refs():
         [vm] = vms_of(fleet.collect(ref, SETTINGS, None, at=at), detail=True)
@@ -34,16 +34,16 @@ def _svc(vm, name):
 
 
 def _url(name):
-    vm = demo_vm(name)
+    vm = fleet_vm(name)
     return f"/api/vms/{vm.id}/{vm.node}"
 
 
-def test_demo_fleet_looks_like_the_real_one():
-    vms = _demo_vms()
+def test_fleet_looks_like_the_real_one():
+    vms = _fleet_vms()
     assert len(vms) == 12
     ok = vms[HEALTHY]
     assert ok.status == "healthy" and 90 <= ok.counts.services <= 110 and ok.counts.pods > 100
-    assert ok.subtitle == demo_vm(HEALTHY).node  # the VM is named after its cluster; its node is shown below
+    assert ok.subtitle == fleet_vm(HEALTHY).node  # the VM is named after its cluster; its node is shown below
     assert (ok.server_version, ok.node_info.os_image, ok.node_info.roles) == ("v1.33.3", "Talos (v1.10.7)", ["control-plane"])
     assert round(ok.node_info.cpu_capacity_millicores) == 7950 and 20 < ok.memory_percent < 80
     assert {"team-autocu", "flux-system", "navify-anywhere-monitoring", "team-edgeplatformcore-iam-system"} <= {
@@ -64,8 +64,8 @@ def test_demo_fleet_looks_like_the_real_one():
         HEALTHY, REPUSHED, PREVIOUS, MAINTENANCE, PLATFORM_ONLY]
 
 
-def test_demo_fleet_scenarios():
-    vms = _demo_vms()
+def test_fleet_scenarios():
+    vms = _fleet_vms()
     # disk full now: ~100 evicted pods, most rejected as they arrived; the replacements wait
     now = vms[DISK_NOW]
     assert now.bad_conditions == ["DiskPressure"] and now.status == "unhealthy" and now.counts.pods_evicted == 101
@@ -123,9 +123,9 @@ def test_demo_fleet_scenarios():
     assert all(s.pods_pull_failed == 0 for s in vms[HEALTHY].services)
 
 
-def test_demo_restarts_between_checks():
+def test_fleet_restarts_between_checks():
     """With the previous check known: the hourly thanos-sidecar restart is clean (no warning), an OOMKill is not."""
-    fleet = DemoFleet(NOW)
+    fleet = FakeFleet(NOW)
     refs = {r.name: r for r in fleet.refs()}
 
     def pods(name, service, at):  # the pod 15 min before `at`, and at `at` (checked knowing the first)
@@ -165,15 +165,14 @@ def test_multi_node_cluster_splits_into_vms():
     assert vm2.counts.pods_evicted == 1 and vm1.counts.pods_evicted == 0
 
 
-def test_demo_api(tmp_path):
-    settings = Settings(kubeconfigs=[], db_path=str(tmp_path / "x.db"))
-    with TestClient(create_app(settings, start_scheduler=False, demo=True)) as api:
+def test_fleet_api(tmp_path):
+    with fleet_app(tmp_path, refresh=False, interval_minutes=15) as api:
         ov = api.get("/api/overview").json()
-        assert ov["demo"] is True and len(ov["vms"]) == 12
+        assert len(ov["vms"]) == 12
         assert "services" not in ov["vms"][0]
         vm = api.get(_url(ROLLOUT)).json()
         assert vm["fleet_versions"]["team-autocu-tool/Deployment/simulator"] == "1.2.0.3638174"
-        disk = demo_vm(DISK_BEFORE).id
+        disk = fleet_vm(DISK_BEFORE).id
         assert len(api.get(f"/api/clusters/{disk}/history").json()) >= 95  # 24 h of 15-min checks
         assert any(c["new_status"] == "evicted" for c in api.get(f"/api/clusters/{disk}/changes").json())
         assert api.post("/api/refresh").json() == {"checked": 12}
@@ -182,9 +181,7 @@ def test_demo_api(tmp_path):
 
 
 def test_key_versions(tmp_path):
-    settings = Settings(kubeconfigs=[], db_path=str(tmp_path / "x.db"), interval_minutes=60)
-    with TestClient(create_app(settings, start_scheduler=False, demo=True)) as api:
-        api.post("/api/refresh")  # as the app does when it starts: the seeded history ends an interval ago
+    with fleet_app(tmp_path) as api:
         kv = {k["label"]: k for k in api.get(_url(HEALTHY)).json()["key_versions"]}
         assert list(kv) == ["Software Version", "Language Pack Version"]
         assert (kv["Software Version"]["service"], kv["Software Version"]["version"]) == (
@@ -198,7 +195,7 @@ def test_key_versions(tmp_path):
         assert (old["Software Version"]["version"], old["Software Version"]["usual"]) == ("1.1.0.3460085", "1.2.0.3675723")
         # without the team's application, or unreachable: the labels without versions
         assert [k["found"] for k in api.get(_url(PLATFORM_ONLY)).json()["key_versions"]] == [False, False]
-        down = api.get(f"/api/vms/{demo_vm(FORBIDDEN).id}/_").json()["key_versions"]
+        down = api.get(f"/api/vms/{fleet_vm(FORBIDDEN).id}/_").json()["key_versions"]
         assert [k["found"] for k in down] == [False, False]
         # the overview carries them too
         assert all(len(v["key_versions"]) == 2 for v in api.get("/api/overview").json()["vms"])
@@ -224,8 +221,8 @@ def test_ten_evicted_pods_make_a_vm_unhealthy():
     assert _vm_with_evicted(3, limit=3).status == "unhealthy"  # the limit is a setting
 
 
-def test_demo_events_have_every_type():
-    vms = _demo_vms()
+def test_fleet_events_have_every_type():
+    vms = _fleet_vms()
     events = [e for vm in vms.values() for e in vm.events]
     assert {e.type for e in events} == {"Normal", "Warning"}
     assert any(e.critical for e in events) and not any(e.critical and e.type == "Normal" for e in events)

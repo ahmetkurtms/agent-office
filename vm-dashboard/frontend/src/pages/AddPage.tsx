@@ -155,7 +155,7 @@ export function AddPage({ first, onDone, jobs, onJobs, onAdded }: Props) {
 
       {statusError && <div className="error-box">Cannot reach the dashboard backend: {statusError}</div>}
       {status && !available && (
-        <div className="note-box">Adding VMs is not available here: the app shows demo data, or does not listen on 127.0.0.1 only.</div>
+        <div className="note-box">Adding VMs is not available here: the app does not listen on 127.0.0.1 only.</div>
       )}
 
       {/* ---- 1. connect */}
@@ -389,8 +389,7 @@ export function AddPage({ first, onDone, jobs, onJobs, onAdded }: Props) {
 
       {first && (
         <p className="faint small add-tip">
-          You can also put kubeconfig files in the app's <code>kubeconfigs/</code> folder. To look around with a simulated fleet
-          first, start the app with <code>start.bat --demo</code>.
+          You can also put kubeconfig files in the app's <code>kubeconfigs/</code> folder.
         </p>
       )}
     </div>

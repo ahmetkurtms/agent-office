@@ -81,12 +81,6 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
 .check-info { display: flex; align-items: center; gap: 7px; color: var(--ink-2); font-size: 13px; font-weight: 400; margin-left: 10px; }
 .topbar-actions { margin-left: auto; display: flex; align-items: center; gap: 10px; }
 
-.demo-banner {
-  display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap;
-  font-size: 13px; font-weight: 400; padding: 4px 12px; color: var(--ink-2);
-  background: color-mix(in srgb, var(--evicted) 8%, var(--surface)); border-bottom: 1px solid var(--hairline);
-}
-
 /* full window width */
 .content { padding: 18px 28px 40px; width: 100%; display: flex; flex-direction: column; gap: 16px; }
 

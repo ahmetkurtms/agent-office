@@ -76,12 +76,3 @@ def test_settings_api_applies_and_saves(tmp_path):
                        headers={"content-type": "application/x-www-form-urlencoded"}).status_code in (415, 422)
 
 
-def test_demo_settings_apply_but_are_not_saved(tmp_path):
-    cfg = tmp_path / "config.yaml"
-    settings = Settings(kubeconfigs=[], db_path=str(tmp_path / "x.db"))
-    with TestClient(create_app(settings, start_scheduler=False, demo=True, config_path=str(cfg))) as api:
-        assert api.get("/api/settings").json()["can_save"] is False
-        res = api.put("/api/settings", json={"usage_warning_percent": 80})
-        assert res.status_code == 200 and res.json()["saved"] is False
-        assert res.json()["values"]["usage_warning_percent"] == 80
-    assert not cfg.exists()

@@ -66,10 +66,7 @@ function podFate(p: PodInfo, s: ServiceInfo | undefined): string {
 function deleteSummary(r: DeletePodsResult): { tone: "ok" | "note" | "error"; text: string } {
   const notDone = r.results.filter((x) => x.outcome !== "deleted" && x.outcome !== "gone");
   const parts = [
-    r.deleted > 0 &&
-      (r.demo
-        ? `Deleted ${plural(r.deleted, "pod")} (demo data: nothing was really deleted, they are hidden until the app restarts).`
-        : `Deleted ${plural(r.deleted, "pod")}.`),
+    r.deleted > 0 && `Deleted ${plural(r.deleted, "pod")}.`,
   ];
   const byReason = new Map<string, PodDeleteResult[]>();
   for (const x of notDone) {

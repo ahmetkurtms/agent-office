@@ -8,7 +8,7 @@ type Mode = "file" | "paste";
 const MAX_BYTES = 1024 * 1024;
 
 interface Props {
-  disabled?: boolean; // adding is not available here (demo data)
+  disabled?: boolean; // adding is not available here (the app does not listen on 127.0.0.1 only)
   onAdded: () => void;
 }
 

@@ -1,10 +1,10 @@
 """The pod versions view: every VM against every service of one namespace."""
 
-from app.demo import NAMESPACE
+from .fleet import NAMESPACE
 from app.models import PodInfo, ServiceInfo
 from app.vms import VMDetail, pod_version_matrix
 
-from .test_podactions import _demo
+from .test_podactions import _fleet
 
 
 def _svc(name, version, *pod_versions, ns="team-autocu", kind="Deployment", evicted=()):
@@ -35,8 +35,8 @@ def test_matrix_rows_columns_and_differences():
     assert "other" not in m.rows[0].cells and m.namespaces == ["kube-system", "team-autocu"]
 
 
-def test_api_on_demo_fleet(tmp_path):
-    api = _demo(tmp_path)
+def test_api_on_fleet(tmp_path):
+    api = _fleet(tmp_path)
     m = api.get("/api/pod-versions").json()
     assert m["namespace"] == NAMESPACE and NAMESPACE in m["namespaces"]
     assert len(m["rows"]) == len(api.get("/api/overview").json()["vms"])

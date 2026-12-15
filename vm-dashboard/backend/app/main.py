@@ -124,30 +124,21 @@ main{{max-width:520px;padding:24px}} a{{color:#1d48c6;font-weight:600}}</style><
 </main></body></html>"""
 
 
-def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True, demo: bool = False,
-               local_only: bool = True, config_path: Optional[str] = None) -> FastAPI:
+def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True, local_only: bool = True,
+               config_path: Optional[str] = None, fleet=None) -> FastAPI:
     """local_only: the app listens on 127.0.0.1. Only then can kubeconfigs be added and settings saved
-    from the browser. config_path: the config.yaml the Settings page writes to."""
+    from the browser. config_path: the config.yaml the Settings page writes to. fleet: for tests only, a stand-in
+    for the clusters (refs, collect, delete_pods, delete_volumes, read_logs; see tests/fleet.py)."""
     settings = settings or load_settings(config_path)
     config_file = config_file_path(config_path)
 
-    if demo:
-        from .demo import DemoFleet
-
-        db = Path(settings.db_path).with_name("demo.db") if settings.db_path != ":memory:" else None
-        db = db or DATA_DIR / "demo.db"
-        for suffix in ("", "-wal", "-shm"):
-            Path(f"{db}{suffix}").unlink(missing_ok=True)
-        settings = settings.model_copy(update={"db_path": str(db)})
-        fleet = DemoFleet()
-        store = Store(settings.db_path)
-        fleet.seed_history(store, settings)
+    store = Store(settings.db_path)
+    if fleet is not None:
         monitor = Monitor(settings, store, fleet.refs, fleet.collect)
-        delete_pods: DeletePods = fleet.delete_pods  # pretends: hides the pods until a restart
-        delete_volumes: DeleteVolumes = fleet.delete_volumes  # the same for volumes
-        read_logs: ReadLogs = fleet.read_logs  # made-up lines
+        delete_pods: DeletePods = fleet.delete_pods
+        delete_volumes: DeleteVolumes = fleet.delete_volumes
+        read_logs: ReadLogs = fleet.read_logs
     else:
-        store = Store(settings.db_path)
         monitor = Monitor(settings, store)
         delete_pods = delete_on_cluster
         delete_volumes = delete_volumes_on_cluster
@@ -155,14 +146,13 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
-        log.info("watching %d cluster(s)%s", len(monitor.clusters), " (demo data)" if demo else f" from {settings.kubeconfigs}")
+        log.info("watching %d cluster(s) from %s", len(monitor.clusters), settings.kubeconfigs)
         if start_scheduler:
             if renewer:
                 # first, so that VMs the first check finds unreachable can start a renewal at once; renews kubeconfigs
                 # that are already too old right away, then keeps watching
                 renewer.start()
-            if not demo:
-                navify.start_watching()  # is the saved Navify token still good? now, then every 15 minutes
+            navify.start_watching()  # is the saved Navify token still good? now, then every 15 minutes
             monitor.start()
         yield
         navify.stop_watching()
@@ -232,8 +222,6 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
 
     def own_file(ref) -> Optional[Path]:
         """The ref's kubeconfig when it is in the app's own folder. Files listed in config.yaml are never removed."""
-        if demo:
-            return None
         path = Path(ref.kubeconfig).resolve()
         return path if path.parent == Path(settings.kubeconfig_dir).resolve() else None
 
@@ -277,7 +265,6 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
     @app.get("/api/overview")
     def overview() -> dict:
         return {
-            "demo": demo,
             "interval_minutes": settings.interval_minutes,
             "default_namespace": settings.default_namespace,
             "evicted_unhealthy_count": settings.evicted_unhealthy_count,
@@ -287,9 +274,9 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
             "next_run_at": monitor.next_run_at,
             "running": monitor.running,  # a check of all VMs
             "checking": monitor.checking,  # clusters being checked now, by any check (ids)
-            "kubeconfig_sources": [] if demo else settings.kubeconfigs,
+            "kubeconfig_sources": settings.kubeconfigs,
             # whether the pasted Navify token still works: every page warns when it has expired
-            "navify_token": None if demo else navify.token_status().model_dump(),
+            "navify_token": navify.token_status().model_dump(),
             "vms": [vm.model_dump(exclude=DETAIL_ONLY) for vm in all_vms()],
         }
 
@@ -309,7 +296,6 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
     @app.get("/api/release-variables", response_model=ReleaseVariables)
     def release_variables(refresh: bool = False) -> ReleaseVariables:
         """The release variables (settings: release_variables) from the variable group in Azure DevOps' Library.
-        Read from Azure DevOps with --demo too (only the VMs are simulated), with the same saved connection.
         A good read is kept for RELEASE_TTL; refresh reads again. A failure says why (not connected, token refused...)."""
         group, wanted = settings.release_variable_group, settings.release_variables
         key = (group, repr(wanted))
@@ -375,7 +361,7 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
         if len(pods) > MAX_PODS:
             raise HTTPException(400, f"Too many pods at once ({len(pods)}); delete at most {MAX_PODS} per request.")
         if not pods:
-            return {"results": [], "deleted": 0, "demo": demo}
+            return {"results": [], "deleted": 0}
         with delete_lock:
             try:
                 results = delete_pods(ref, settings, pods, kinds)
@@ -383,21 +369,21 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
                 log.warning("deleting pods on %s failed: %s", vm.key, e)
                 raise HTTPException(502, f"Could not reach the VM, nothing was deleted: {getattr(e, 'error', None) or e}")
         done = [r for r in results if r.outcome in ("deleted", "gone")]
-        log.info("%s %d of %d %s on %s: %s", "hid (demo)" if demo else "deleted", len(done), len(pods), what, vm.key,
+        log.info("deleted %d of %d %s on %s: %s", len(done), len(pods), what, vm.key,
                  ", ".join(f"{r.namespace}/{r.name}" for r in done))
         for r in results:
             if r.outcome not in ("deleted", "gone"):
                 log.info("  not deleted: %s/%s: %s (%s)", r.namespace, r.name, r.outcome, r.detail)
         if done:
             monitor.run_one(ref.id)  # the page shows the pods gone (and the VM's status) right away
-        return {"results": [r.model_dump() for r in results], "deleted": len(done), "demo": demo}
+        return {"results": [r.model_dump() for r in results], "deleted": len(done)}
 
     @app.post("/api/vms/{cluster_id}/{node}/delete-pods")
     @app.post("/api/vms/{cluster_id}/{node}/delete-evicted")  # its first name, when only evicted pods could be deleted
     def delete_finished_pods(cluster_id: str, node: str, body: DeletePodsIn, request: Request) -> dict:
         """Deletes the finished pods (body.kinds: evicted, succeeded, failed) the VM page shows, one service's or all
         of the VM's, then checks the VM again. Each pod is deleted only if it has still finished that way; running
-        pods are never touched. With demo data nothing is deleted: the pods are hidden."""
+        pods are never touched."""
         ref, vm = vm_to_delete_on(cluster_id, node, request)
         services = vm.services
         if body.service is not None:
@@ -428,7 +414,7 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
     def delete_released_volumes(cluster_id: str, node: str, body: DeleteVolumesIn, request: Request) -> dict:
         """Deletes PersistentVolumes the VM's Persistent Volumes tab lists as Released, then checks the VM again.
         A name the VM's last check did not see as Released on this VM is not touched; each volume is read again and
-        deleted only if it is still Released. With demo data nothing is deleted: the volumes are hidden."""
+        deleted only if it is still Released."""
         if not settings.allow_deleting_released_volumes:
             raise HTTPException(403, "Deleting volumes is turned off in the settings.")
         ref, vm = vm_to_delete_on(cluster_id, node, request, "volumes")
@@ -448,14 +434,14 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
                     raise HTTPException(502, f"Could not reach the VM, nothing was deleted: {getattr(e, 'error', None) or e}")
         results += refused
         done = [r for r in results if r.outcome in ("deleted", "gone")]
-        log.info("%s %d of %d Released volume(s) on %s: %s", "hid (demo)" if demo else "deleted", len(done),
-                 len(results), vm.key, ", ".join(r.name for r in done))
+        log.info("deleted %d of %d Released volume(s) on %s: %s", len(done), len(results), vm.key,
+                 ", ".join(r.name for r in done))
         for r in results:
             if r.outcome not in ("deleted", "gone"):
                 log.info("  not deleted: %s: %s (%s)", r.name, r.outcome, r.detail)
         if done:
             monitor.run_one(ref.id)  # the tab shows them gone right away
-        return {"results": [r.model_dump() for r in results], "deleted": len(done), "demo": demo}
+        return {"results": [r.model_dump() for r in results], "deleted": len(done)}
 
     @app.get("/api/vms/{cluster_id}/{node}/pods/{namespace}/{pod}/logs")
     def pod_logs(cluster_id: str, node: str, namespace: str, pod: str, container: Optional[str] = None,
@@ -514,14 +500,13 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
             custom = settings.display_names.get(ref.id) or settings.display_names.get(ref.context) or ""
             clusters.append({"id": ref.id, "context": ref.context, "name": ref.name, "display_name": custom})
         return {
-            "demo": demo,
-            "can_save": local_only and not demo,
+            "can_save": local_only,
             "config_path": str(config_file),
             "values": {k: getattr(settings, k) for k in EDITABLE},
             "namespaces": sorted(namespaces),
             "clusters": clusters,
             "read_only": {
-                "kubeconfigs": [] if demo else settings.kubeconfigs,
+                "kubeconfigs": settings.kubeconfigs,
                 "extra_path": settings.extra_path,
                 "kubeconfig_dir": settings.kubeconfig_dir,
             },
@@ -533,8 +518,7 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
 
     @app.put("/api/settings")
     def put_settings(body: SettingsIn, request: Request) -> dict:
-        """Applies the changes right away. With real clusters they are also saved to config.yaml;
-        with demo data they last until the app restarts."""
+        """Applies the changes right away and saves them to config.yaml."""
         if not local_only:
             raise HTTPException(403, "Settings can only be changed when the app listens on 127.0.0.1.")
         if not request.headers.get("content-type", "").startswith("application/json"):
@@ -563,16 +547,14 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
                 setattr(settings, key, value)
         if "display_names" in updates:
             monitor.rediscover()
-        if updates and not demo:
+        if updates:
             save_config_values(config_file, updates)
             log.info("settings saved to %s: %s", config_file, ", ".join(updates))
-        return dict(settings_view(), saved=bool(updates) and not demo)
+        return dict(settings_view(), saved=bool(updates))
 
     # ---- adding VMs from a kubeconfig
 
     def _kubeconfig_guard(request: Request) -> Path:
-        if demo:
-            raise HTTPException(409, "Adding VMs is not available with demo data. Start the app without --demo.")
         if not local_only:
             raise HTTPException(403, "Adding kubeconfigs from the browser only works when the app listens on 127.0.0.1.")
         if not request.headers.get("content-type", "").startswith("application/json"):
@@ -610,7 +592,7 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
 
     # ---- adding VMs from Navify
 
-    navify = Navify(settings, remember=not demo)  # demo data never reads or writes the saved token
+    navify = Navify(settings)
     save_lock = threading.Lock()  # one kubeconfig saved (and the VM list rebuilt) at a time
 
     def known_vm_names() -> set[str]:
@@ -644,7 +626,7 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
             "token": navify.token_status().model_dump(),  # still accepted? expires when? (never the token)
             "api_url": settings.navify_api_url,
             "filters": settings.navify_name_filters,
-            "available": not demo and local_only,  # adding VMs works here at all
+            "available": local_only,  # adding VMs works here at all
         }
 
     @app.post("/api/navify/token")
@@ -695,7 +677,7 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
     # ---- which tools may be opened: each needs its connections first (the Home page locks the others' tabs)
     def tool_access() -> dict:
         vm_needs: list[dict] = []
-        if not demo and local_only:  # demo data needs no Navify; elsewhere the token cannot be pasted at all
+        if local_only:  # elsewhere the token cannot be pasted at all
             token = navify.token_status()
             if token.state == "none":
                 vm_needs.append({"id": "navify", "name": "Navify", "why": "Not connected"})
@@ -798,7 +780,7 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
         return all(s.reachable for s in monitor.run_refs(refs))
 
     # Kubeconfigs from Navify expire (kubeconfig_lifetime_hours): renew them at start-up and while the app runs.
-    renewer = None if demo else Renewer(settings, navify, renew_file, recheck=recheck_file)
+    renewer = Renewer(settings, navify, renew_file, recheck=recheck_file)
 
     def after_check(ref, snap: ClusterSnapshot) -> None:
         """A VM that cannot be reached may only have an expired kubeconfig: ask Navify for a new one. The renewal runs
@@ -866,8 +848,6 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
         """Gets the VM's kubeconfig from Navify again now, in the background (it can take minutes), whatever its
         expiry time says. Every VM of that kubeconfig file is checked again when the new one arrives. Poll the VM for
         kubeconfig_renewing, then kubeconfig_renew_result (or kubeconfig_renew_error)."""
-        if renewer is None:
-            raise HTTPException(409, "Renewing kubeconfigs is not available with demo data.")
         if not local_only:
             raise HTTPException(403, "Kubeconfigs can only be renewed when the app listens on 127.0.0.1.")
         if not request.headers.get("content-type", "").startswith("application/json"):

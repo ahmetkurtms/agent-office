@@ -92,5 +92,3 @@ def test_add_kubeconfig_is_guarded(tmp_path):
         assert not (tmp_path / "kc").exists()
     with _app(tmp_path, local_only=False) as api:
         assert api.post("/api/kubeconfigs", json={"content": TOKEN_KC}).status_code == 403
-    with _app(tmp_path, demo=True) as api:
-        assert api.post("/api/kubeconfigs/check", json={"content": TOKEN_KC}).status_code == 409

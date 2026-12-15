@@ -81,7 +81,7 @@ export function SettingsPage({ onSaved }: Props) {
     try {
       const v = await api.saveSettings(changes);
       load(v);
-      setNotice(v.saved ? `Saved to ${v.config_path}. Changes are already in effect.` : "Applied until the app restarts (demo data is never saved to config.yaml).");
+      setNotice(v.saved ? `Saved to ${v.config_path}. Changes are already in effect.` : "Nothing changed.");
       onSaved();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -108,9 +108,6 @@ export function SettingsPage({ onSaved }: Props) {
         !error && <p className="muted">Loading settings…</p>
       ) : (
         <>
-          {view.demo && (
-            <div className="note-box">With demo data, changes apply until the app restarts and are not written to config.yaml.</div>
-          )}
 
           {GROUPS.map((g) => (
             <section key={g.title} className="panel">
@@ -140,7 +137,6 @@ export function SettingsPage({ onSaved }: Props) {
                   <strong>Deleting pods</strong>
                   <span className="muted">
                     The VM page can delete pods, as OpenLens can: finished ones (evicted, succeeded or failed) for one service or the whole VM, one chosen pod, or every pod of a namespace. With deleting Released volumes (below), the only changes the dashboard makes on a cluster; turn it off to keep the dashboard read-only.
-                    {view.demo && " With demo data nothing is really deleted."}
                   </span>
                 </div>
                 <Choice
@@ -157,7 +153,6 @@ export function SettingsPage({ onSaved }: Props) {
                   <span className="muted">
                     The Persistent Volumes tab of a VM page can delete volumes whose status is Released (their claim was deleted), each only if it still is. Only the PersistentVolume goes: with reclaim policy Retain its data stays on the disk.
                     {!draft.allow_deleting_evicted_pods && " Off while deleting pods is off."}
-                    {view.demo && " With demo data nothing is really deleted."}
                   </span>
                 </div>
                 <Choice
@@ -209,7 +204,7 @@ export function SettingsPage({ onSaved }: Props) {
             )}
           </section>
 
-          {view.clusters.length > 0 && !view.demo && (
+          {view.clusters.length > 0 && (
             <section className="panel">
               <h2 className="panel-title">VM names</h2>
               <p className="muted settings-hint">Leave empty to use the name from the kubeconfig.</p>
@@ -241,7 +236,7 @@ export function SettingsPage({ onSaved }: Props) {
             </p>
             <dl className="facts settings-facts">
               <dt>Kubeconfigs</dt>
-              <dd className="mono">{view.demo ? "demo data" : view.read_only.kubeconfigs.join(", ") || "none"}</dd>
+              <dd className="mono">{view.read_only.kubeconfigs.join(", ") || "none"}</dd>
               <dt>Added from app</dt>
               <dd className="mono">{view.read_only.kubeconfig_dir}</dd>
               <dt>Extra PATH</dt>

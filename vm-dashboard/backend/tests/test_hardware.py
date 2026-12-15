@@ -2,7 +2,7 @@
 
 from app.health import classify_node
 
-from .test_podactions import _demo
+from .test_podactions import _fleet
 
 NODE = {
     "metadata": {"name": "n1", "labels": {"kubernetes.io/hostname": "host-1", "kubernetes.io/arch": "arm64",
@@ -33,8 +33,8 @@ def test_node_hardware_details():
     assert n.hugepages == {"hugepages-2Mi": "0"} and n.gpus == {"nvidia.com/gpu": "1"}
 
 
-def test_api_on_demo_fleet(tmp_path):
-    api = _demo(tmp_path)
+def test_api_on_fleet(tmp_path):
+    api = _fleet(tmp_path)
     rows = api.get("/api/hardware").json()
     assert len(rows) == len(api.get("/api/overview").json()["vms"])
     lab = next(r for r in rows if r["name"] == "lab-autocu01")

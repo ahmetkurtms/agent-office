@@ -25,8 +25,7 @@ UltraCU design system.
 
 ## Run
 
-Windows: double-click `start.bat` (demo data: `start-demo.bat`). macOS/Linux: `./start.command` (demo:
-`./start-demo.command`). The first run sets up Python and builds the dashboard UI; it needs Python 3.10+ and
+Windows: double-click `start.bat`. macOS/Linux: `./start.command`. The first run sets up Python and builds the dashboard UI; it needs Python 3.10+ and
 Node.js 18+. Then open http://127.0.0.1:8000.
 
 Options are passed on to the server, for example `start.bat --port 8080`.
@@ -55,7 +54,7 @@ it at the step that tool needs.
 Addresses default to the team's own (`dev.azure.com/diaitads`, `Nexus-Automation`, `retina.roche.com`). The codebase
 is not set here: Test Case Sync uses its own (`nxa-test-automation@main/test/E2E`). Saving a token or password tries it once with the service: a refused one keeps
 the tool's tab locked and says why; a service that cannot be reached (VPN off) does not. A saved secret is never sent
-back to the browser. With demo data (`start-demo.bat`) the VM Dashboard opens without Navify.
+back to the browser.
 
 Retina sits behind Cloudflare Access. **Sign in with Cloudflare** on the Retina card uses Cloudflare's `cloudflared`
 (install it once: `winget install --id Cloudflare.cloudflared`): it opens the browser to sign in, keeps the token in

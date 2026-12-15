@@ -16,17 +16,15 @@ def main() -> None:
     parser.add_argument("--config", help="path to config.yaml (default: repo root config.yaml)")
     parser.add_argument("--host", default="127.0.0.1", help="bind address (default 127.0.0.1, this machine only)")
     parser.add_argument("--port", type=int, default=8000)
-    parser.add_argument("--demo", action="store_true",
-                        help="show a simulated fleet instead of real clusters (no Kubernetes access needed)")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logging.getLogger("kubernetes").setLevel(logging.WARNING)
     logging.getLogger("apscheduler").setLevel(logging.WARNING)
     local_only = args.host in ("127.0.0.1", "localhost", "::1")
-    app = create_app(load_settings(args.config), demo=args.demo, local_only=local_only, config_path=args.config)
+    app = create_app(load_settings(args.config), local_only=local_only, config_path=args.config)
     url = f"http://{args.host}:{args.port}"
-    print(f"\n  UltraCU{' (DEMO DATA)' if args.demo else ''}: {url}\n  VM Dashboard: {url}/vm/   Agent Office: {url}/office/\n")
+    print(f"\n  UltraCU: {url}\n  VM Dashboard: {url}/vm/   Agent Office: {url}/office/\n")
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
 
 

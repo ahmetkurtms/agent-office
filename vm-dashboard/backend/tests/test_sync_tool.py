@@ -127,10 +127,3 @@ def test_sync_api_errors_reach_the_page(api, clients):
         c.AzureDevOpsClient.list_definitions = original
     assert r.status_code == 502 and "rejected the PAT" in r.json()["error"]
     assert r.headers["cache-control"] == "no-store"
-
-
-def test_demo_needs_no_navify_but_sync_still_needs_its_connections(tmp_path, clients):
-    settings = Settings(kubeconfigs=[], db_path=str(tmp_path / "data" / "t.db"), kubeconfig_dir=str(tmp_path / "ui"))
-    with TestClient(create_app(settings, start_scheduler=False, demo=True)) as client:
-        tools = client.get("/api/tools").json()
-        assert tools["vm"]["ready"] is True and tools["sync"]["ready"] is False

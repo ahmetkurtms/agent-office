@@ -1,5 +1,5 @@
 """PersistentVolumes: how they are read and shown per VM, and deleting Released ones (only if still Released, with
-the uid as a precondition; fake in demo mode)."""
+the uid as a precondition; faked on the test fleet)."""
 
 import json
 from types import SimpleNamespace
@@ -9,10 +9,10 @@ from kubernetes.client.exceptions import ApiException
 
 from app import volumes
 from app.config import Settings
-from app.demo import FORBIDDEN, HEALTHY, PLATFORM_ONLY, REINSTALL, ROLLOUT, DemoFleet, demo_refs
+from .fleet import FORBIDDEN, HEALTHY, PLATFORM_ONLY, REINSTALL, ROLLOUT, FakeFleet, fleet_refs
 from app.volumes import classify_volumes, volumes_on
 
-from .test_podactions import FakeApi, _demo, _url
+from .test_podactions import FakeApi, _fleet, _url
 
 
 def _pv(name, phase="Bound", node=None, claim=("ns", "data-db-0"), **spec):
@@ -111,8 +111,8 @@ def _released(vm):
     return sorted(v["name"] for v in vm["volumes"] if v["phase"] == "Released")
 
 
-def test_demo_lists_and_deletes_released_volumes(tmp_path):
-    with _demo(tmp_path) as api:
+def test_fleet_lists_and_deletes_released_volumes(tmp_path):
+    with _fleet(tmp_path) as api:
         url = _url(REINSTALL)
         vm = api.get(url).json()
         assert vm["can_delete_volumes"] and len(_released(vm)) == 3
@@ -123,7 +123,7 @@ def test_demo_lists_and_deletes_released_volumes(tmp_path):
 
         gone, *kept = _released(vm)
         r = api.post(f"{url}/delete-volumes", json={"names": [gone, bound[0]["name"], "pvc-unknown"]}).json()
-        assert r["demo"] and r["deleted"] == 1
+        assert r["deleted"] == 1
         assert [(x["name"], x["outcome"]) for x in r["results"]] == [
             (gone, "deleted"), (bound[0]["name"], "skipped"), ("pvc-unknown", "skipped")]
         vm = api.get(url).json()
@@ -135,8 +135,8 @@ def test_demo_lists_and_deletes_released_volumes(tmp_path):
         assert api.post(f"{url}/delete-volumes", json={"names": []}).status_code == 422
 
 
-def test_demo_failed_volume_is_shown_not_deletable(tmp_path):
-    with _demo(tmp_path) as api:
+def test_fleet_failed_volume_is_shown_not_deletable(tmp_path):
+    with _fleet(tmp_path) as api:
         url = _url(ROLLOUT)
         [failed] = [v for v in api.get(url).json()["volumes"] if v["phase"] == "Failed"]
         assert failed["status"] == "unhealthy" and "no deletable volume plugin" in failed["message"]
@@ -145,8 +145,8 @@ def test_demo_failed_volume_is_shown_not_deletable(tmp_path):
 
 
 @pytest.mark.parametrize("setting", ["allow_deleting_released_volumes", "allow_deleting_evicted_pods"])
-def test_demo_volume_deletion_needs_both_settings(tmp_path, setting):
-    with _demo(tmp_path) as api:
+def test_fleet_volume_deletion_needs_both_settings(tmp_path, setting):
+    with _fleet(tmp_path) as api:
         url = _url(REINSTALL)
         assert api.put("/api/settings", json={setting: False}).status_code == 200
         vm = api.get(url).json()
@@ -156,17 +156,17 @@ def test_demo_volume_deletion_needs_both_settings(tmp_path, setting):
         assert len(_released(api.get(url).json())) == 3
 
 
-def test_demo_volume_deletion_checks(tmp_path):
-    with _demo(tmp_path) as api:
-        assert api.get(f"/api/vms/{next(r.id for r in demo_refs() if r.name == FORBIDDEN)}/_").json()["can_delete_volumes"] is False
+def test_fleet_volume_deletion_checks(tmp_path):
+    with _fleet(tmp_path) as api:
+        assert api.get(f"/api/vms/{next(r.id for r in fleet_refs() if r.name == FORBIDDEN)}/_").json()["can_delete_volumes"] is False
         url = _url(REINSTALL)
         assert api.post(f"{url}/delete-volumes", content="names=x",
                         headers={"content-type": "application/x-www-form-urlencoded"}).status_code in (415, 422)
 
 
-def test_demo_fleet_skips_volumes_that_are_not_released():
-    fleet = DemoFleet()
-    ref = next(r for r in demo_refs() if r.name == HEALTHY)
+def test_fleet_skips_volumes_that_are_not_released():
+    fleet = FakeFleet()
+    ref = next(r for r in fleet_refs() if r.name == HEALTHY)
     raw = fleet._raw(ref.id, fleet.t0)
     name = raw.volumes[0]["metadata"]["name"]
     [r] = fleet.delete_volumes(ref, Settings(), [name])

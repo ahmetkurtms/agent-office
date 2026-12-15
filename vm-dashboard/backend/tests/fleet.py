@@ -1,7 +1,9 @@
-"""Demo mode: a simulated fleet shaped after checks of a real one: 12 VMs, each a one-node Talos cluster.
+"""Test data: a simulated fleet shaped after checks of a real one: 12 VMs, each a one-node Talos cluster.
+
+The app itself has no demo mode; tests hand this fleet to create_app(fleet=...) in place of real clusters.
 
 The services, namespaces, versions, resource use and problems follow what live checks of a real fleet found, so
-the demo looks like a live test. Everything that would identify the real fleet is made up: VM and node names,
+the tests run against realistic data. Everything that would identify the real fleet is made up: VM and node names,
 cluster IDs, IP addresses, the registry and the image digests.
 
 Every VM runs the same edge platform (Flux, Cilium, monitoring, cert-manager, operators... in the navify-anywhere-*
@@ -14,8 +16,8 @@ and team-edgeplatformcore-* namespaces) and the team's application in team-autoc
   - a steady "Unable to retrieve some image pull secrets" warning for kernel-edge-agent
 
 Nothing here talks to Kubernetes. It builds the raw JSON a real cluster would return and feeds it through the same
-rules as a real check (collector.build_snapshot), so the demo shows exactly what real problems would look like.
-Problems start at set times before the app started, so the history strip and change log have something to show:
+rules as a real check (collector.build_snapshot), so the tests see exactly what real problems look like.
+Problems start at set times before the fleet was made, so the history strip and change log have something to show:
 
   eu-vm-autocu-4101  healthy
   eu-vm-autocu-4102  management-ui pulled another image build under the same tag (the tag was re-pushed)
@@ -31,8 +33,7 @@ Problems start at set times before the app started, so the history strip and cha
   lab-autocu01       bigger VM (45 GiB, 479 GiB disk) with only the platform installed
   lab-autocu02       unreachable for 35 min: the API server answers 403 Forbidden
 
-Deleting finished pods (evicted, succeeded, failed) works here too, but only pretends: the pods are hidden until
-the app restarts.
+Deleting pods and Released volumes only pretends: they are hidden for the rest of the fleet's life.
 """
 
 from __future__ import annotations
@@ -46,15 +47,15 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Collection, Optional
 
-from .clusters import ClusterRef
-from .collector import RawState, Unreachable, build_snapshot, new_snapshot
-from .config import Settings
-from .health import utcnow
-from .models import ClusterSnapshot
-from .podactions import FinishedKind, PodDeleteResult, why_not
-from .podlogs import TAIL_LINES, LogLines, LogsError, line_time
-from .store import Store
-from .volumes import VolumeDeleteResult, why_not as why_not_volume
+from app.clusters import ClusterRef
+from app.collector import RawState, Unreachable, build_snapshot, new_snapshot
+from app.config import Settings
+from app.health import utcnow
+from app.models import ClusterSnapshot
+from app.podactions import FinishedKind, PodDeleteResult, why_not
+from app.podlogs import TAIL_LINES, LogLines, LogsError, line_time
+from app.store import Store
+from app.volumes import VolumeDeleteResult, why_not as why_not_volume
 
 PROJECT = "autocu"
 NAMESPACE = "team-autocu"  # the team's namespace, as on the real VMs (the VM page shows it by default)
@@ -88,9 +89,9 @@ class Svc:
     containers: tuple[str, ...] = ()  # main containers; the first decides the version (default: the service's name)
     inits: tuple[str, ...] = ()
     mem_limit: Optional[str] = None
-    on: str = "base"  # which VMs run it: one of DemoVM.has
+    on: str = "base"  # which VMs run it: one of FleetVM.has
     schedule: Optional[str] = None  # CronJob ...
-    every: int = 0  # ... minutes between runs (0: none in the demo's time) ...
+    every: int = 0  # ... minutes between runs (0: none in the fleet's time) ...
     offset: int = 0  # ... minutes into that period ...
     keep: int = 0  # ... and how many finished runs keep their pod (the others are removed once done)
 
@@ -334,7 +335,7 @@ OTHER_IMAGES = {
 
 
 @dataclass(frozen=True)
-class DemoVM:
+class FleetVM:
     name: str  # the cluster's name, shown as the VM's name
     node: str
     ip: str
@@ -351,7 +352,7 @@ class DemoVM:
 
     @property
     def id(self) -> str:
-        return f"edge-{uuid.uuid5(uuid.NAMESPACE_DNS, f'{self.name}.demo.example.com')}"
+        return f"edge-{uuid.uuid5(uuid.NAMESPACE_DNS, f'{self.name}.fleet.example.com')}"
 
 
 _STD = frozenset({"base", "core", "lni", "team", "current", "tool"})
@@ -362,25 +363,25 @@ def _cp(name: str) -> str:
 
 
 VMS = [
-    DemoVM("eu-vm-autocu-4101", _cp("eu-vm-autocu-4101"), "10.40.12.101", _STD, cpu_base=9, mem_base=64, leftovers=6),
-    DemoVM("eu-vm-autocu-4102", _cp("eu-vm-autocu-4102"), "10.40.12.102", _STD | {"radid"}, cpu_base=12, mem_base=67,
+    FleetVM("eu-vm-autocu-4101", _cp("eu-vm-autocu-4101"), "10.40.12.101", _STD, cpu_base=9, mem_base=64, leftovers=6),
+    FleetVM("eu-vm-autocu-4102", _cp("eu-vm-autocu-4102"), "10.40.12.102", _STD | {"radid"}, cpu_base=12, mem_base=67,
            leftovers=25),
-    DemoVM("eu-vm-autocu-4103", _cp("eu-vm-autocu-4103"), "10.40.12.103", _STD | {"radid"}, cpu_base=14, mem_base=58),
-    DemoVM("eu-vm-autocu-4104", _cp("eu-vm-autocu-4104"), "10.40.12.104", _STD, cpu_base=9, mem_base=62),
-    DemoVM("eu-vm-autocu-4105", _cp("eu-vm-autocu-4105"), "10.40.12.105", _STD | {"obs"}, cpu_base=21, mem_base=66,
+    FleetVM("eu-vm-autocu-4103", _cp("eu-vm-autocu-4103"), "10.40.12.103", _STD | {"radid"}, cpu_base=14, mem_base=58),
+    FleetVM("eu-vm-autocu-4104", _cp("eu-vm-autocu-4104"), "10.40.12.104", _STD, cpu_base=9, mem_base=62),
+    FleetVM("eu-vm-autocu-4105", _cp("eu-vm-autocu-4105"), "10.40.12.105", _STD | {"obs"}, cpu_base=21, mem_base=66,
            leftovers=23),
-    DemoVM("eu-vm-autocu-4106", "talos-7kd-m2x", "10.40.12.106", _STD | {"radid", "dev", "otel"}, cpu_base=15, mem_base=73),
-    DemoVM("eu-vm-autocu-4107", _cp("eu-vm-autocu-4107"), "10.40.12.107",
+    FleetVM("eu-vm-autocu-4106", "talos-7kd-m2x", "10.40.12.106", _STD | {"radid", "dev", "otel"}, cpu_base=15, mem_base=73),
+    FleetVM("eu-vm-autocu-4107", _cp("eu-vm-autocu-4107"), "10.40.12.107",
            frozenset({"base", "core", "lni", "team", "old", "tool", "jobs"}), cpu_base=8, mem_base=57, leftovers=41),
-    DemoVM("eu-vm-autocu-4108", _cp("eu-vm-autocu-4108"), "10.40.12.108", _STD | {"nginx"}, cpu_base=12, mem_base=65,
+    FleetVM("eu-vm-autocu-4108", _cp("eu-vm-autocu-4108"), "10.40.12.108", _STD | {"nginx"}, cpu_base=12, mem_base=65,
            leftovers=6),
-    DemoVM("eu-vm-autocu-4109", "talos-q4p-8wn", "10.40.12.109", _STD | {"rhapsody", "radid", "jobs"}, cpu_base=33,
+    FleetVM("eu-vm-autocu-4109", "talos-q4p-8wn", "10.40.12.109", _STD | {"rhapsody", "radid", "jobs"}, cpu_base=33,
            mem_base=51, leftovers=208),
-    DemoVM("eu-vm-autocu-4110", _cp("eu-vm-autocu-4110"), "10.40.12.110", _STD | {"obs"}, cpu_base=8, mem_base=63),
-    DemoVM("lab-autocu01", "talos-2hv-x9c", "192.168.50.21", frozenset({"base", "otel"}),
+    FleetVM("eu-vm-autocu-4110", _cp("eu-vm-autocu-4110"), "10.40.12.110", _STD | {"obs"}, cpu_base=8, mem_base=63),
+    FleetVM("lab-autocu01", "talos-2hv-x9c", "192.168.50.21", frozenset({"base", "otel"}),
            cores=16, instance_type="bare-metal-16c-48g", zone="lab-basel", region="lab", mem_gi=45.2, disk_gi=479,
            cpu_base=7, mem_base=14),
-    DemoVM("lab-autocu02", "talos-6mt-r3j", "192.168.50.22", _STD | {"otel"},
+    FleetVM("lab-autocu02", "talos-6mt-r3j", "192.168.50.22", _STD | {"otel"},
            cores=16, instance_type="bare-metal-16c-48g", zone="lab-basel", region="lab", mem_gi=45.2, disk_gi=479, cpu_base=13,
            mem_base=31),
 ]
@@ -429,7 +430,7 @@ FAILED_VOLUME = (ROLLOUT, NAMESPACE, "storage-ultracu-tempo-1", LOCAL, "10Gi",
                  "error getting deleter volume plugin for volume \"{name}\": no deletable volume plugin matched")
 
 
-def demo_vm(name: str) -> DemoVM:
+def fleet_vm(name: str) -> FleetVM:
     return next(vm for vm in VMS if vm.name == name)
 
 
@@ -462,7 +463,7 @@ DISK_TAINTED = ("0/1 nodes are available: 1 node(s) had untolerated taint {node.
                 "preemption: 0/1 nodes are available: 1 Preemption is not helpful for scheduling.")
 NO_CPU_LEFT = ("0/1 nodes are available: 1 Insufficient cpu. preemption: 0/1 nodes are available: "
                "1 No preemption victims found for incoming pod.")
-# Leftover Completed pods: navify-anywhere-operator gets DemoVM.leftovers of them, these services 1 per N of those
+# Leftover Completed pods: navify-anywhere-operator gets FleetVM.leftovers of them, these services 1 per N of those
 LEFTOVER_SHARE = {"navify-anywhere-operator": 1, "prometheus-adapter": 6, "notification-controller": 10,
                   "external-secrets-operator-cert-controller": 10, "postgresql-cluster-operator-cloudnative-pg": 7}
 
@@ -479,8 +480,8 @@ def _n(seed: str, lo: int, hi: int) -> int:
     return lo + int(hashlib.sha1(seed.encode()).hexdigest()[:8], 16) % (hi - lo)
 
 
-DEMO_LOG_STEP = 7  # seconds between two made-up log lines
-DEMO_MAX_LINES = 50_000
+LOG_STEP = 7  # seconds between two made-up log lines
+MAX_LOG_LINES = 50_000
 
 _LOG_LINES = [
     "INFO  [http-nio-8080-exec-{n}] c.r.n.web.HealthController - GET /actuator/health 200 ({ms} ms)",
@@ -492,17 +493,17 @@ _LOG_LINES = [
 ]
 
 
-def _demo_log(seed: str, container: str, start: datetime, end: datetime, crashed: bool) -> list[str]:
-    """A container's made-up log between start and end, one line every DEMO_LOG_STEP seconds, the same on every call;
+def _fake_log(seed: str, container: str, start: datetime, end: datetime, crashed: bool) -> list[str]:
+    """A container's made-up log between start and end, one line every LOG_STEP seconds, the same on every call;
     a crashed run ends with an error and its stack trace."""
-    n = max(1, int((end - start).total_seconds() // DEMO_LOG_STEP) + 1)
-    first = max(0, n - DEMO_MAX_LINES - 1)
+    n = max(1, int((end - start).total_seconds() // LOG_STEP) + 1)
+    first = max(0, n - MAX_LOG_LINES - 1)
     stamp = lambda t, i: t.strftime("%Y-%m-%dT%H:%M:%S.") + f"{random.Random(f'{seed}{i}ns').randrange(10**9):09d}Z"  # noqa: E731
     out = []
     if first == 0:
         out.append(f"{stamp(start, -1)} INFO  [main] c.r.n.Application - Starting {container} using Java 17.0.9")
     for i in range(first, n):
-        t = start + timedelta(seconds=i * DEMO_LOG_STEP)
+        t = start + timedelta(seconds=i * LOG_STEP)
         rng = random.Random(f"{seed}{i}")
         text = rng.choice(_LOG_LINES).format(n=rng.randint(1, 9), ms=rng.randint(2, 180), k=rng.randint(1, 40),
                                              i=rng.randint(0, 9), slow=rng.randint(1200, 6000))
@@ -532,23 +533,23 @@ def _at_minute(m: int) -> datetime:
     return datetime.fromtimestamp(m * 60, timezone.utc)
 
 
-def services_of(vm: DemoVM) -> list[Svc]:
+def services_of(vm: FleetVM) -> list[Svc]:
     return [s for s in SERVICES if s.on in vm.has]
 
 
-def version_of(vm: DemoVM, s: Svc) -> str:
+def version_of(vm: FleetVM, s: Svc) -> str:
     return OLD_VERSIONS.get(s.name, s.version) if "old" in vm.has and s.ns == NAMESPACE else s.version
 
 
-def demo_refs() -> list[ClusterRef]:
-    return [ClusterRef(id=vm.id, name=vm.name, kubeconfig="(demo)", context=f"admin@{vm.name}",
+def fleet_refs() -> list[ClusterRef]:
+    return [ClusterRef(id=vm.id, name=vm.name, kubeconfig="(test fleet)", context=f"admin@{vm.name}",
                        server=f"https://{vm.ip}:6443") for vm in VMS]
 
 
 class _Builder:
     """Builds the raw state of one VM at one moment."""
 
-    def __init__(self, vm: DemoVM, at: datetime, t0: datetime):
+    def __init__(self, vm: FleetVM, at: datetime, t0: datetime):
         self.vm, self.at, self.t0 = vm, at, t0
         self.idx = VMS.index(vm)
         self.raw = RawState(server_version=K8S_VERSION)
@@ -1008,7 +1009,7 @@ def _first_pod(b: _Builder, ns: str, name: str) -> Optional[str]:
     return pods[0]["metadata"]["name"] if pods else None
 
 
-def build_raw(vm: DemoVM, at: datetime, t0: datetime) -> RawState:
+def build_raw(vm: FleetVM, at: datetime, t0: datetime) -> RawState:
     b = _Builder(vm, at, t0)
     v = vm.name
     if v == FORBIDDEN and b.active(35):  # the login this kubeconfig uses was taken away
@@ -1096,8 +1097,8 @@ def build_raw(vm: DemoVM, at: datetime, t0: datetime) -> RawState:
     return b.finish()
 
 
-class DemoFleet:
-    """Owns the demo timeline (anchored at app start) and produces snapshots."""
+class FakeFleet:
+    """Owns the fleet's timeline (anchored when it is made) and produces snapshots."""
 
     def __init__(self, t0: Optional[datetime] = None):
         self.t0 = t0 or utcnow()
@@ -1108,7 +1109,7 @@ class DemoFleet:
         self._lock = threading.Lock()
 
     def refs(self, _settings: Optional[Settings] = None) -> list[ClusterRef]:
-        return demo_refs()
+        return fleet_refs()
 
     def _raw(self, vm_id: str, at: datetime) -> RawState:
         raw = build_raw(self._vms[vm_id], at, self.t0)
@@ -1123,7 +1124,7 @@ class DemoFleet:
 
     def delete_pods(self, ref: ClusterRef, settings: Settings, pods: list[tuple[str, str]],
                     kinds: Optional[Collection[FinishedKind]] = ("evicted",)) -> list[PodDeleteResult]:
-        """The demo's stand-in for podactions.delete_pods: same checks, but it only hides the pods (a running pod
+        """Stand-in for podactions.delete_pods: same checks, but it only hides the pods (a running pod
         is not started again either)."""
         raw = self._raw(ref.id, utcnow())  # raises Unreachable for a VM that is down, like a real cluster
         live = {(p["metadata"]["namespace"], p["metadata"]["name"]): p for p in raw.pods}
@@ -1139,7 +1140,7 @@ class DemoFleet:
         return out
 
     def delete_volumes(self, ref: ClusterRef, settings: Settings, names: list[str]) -> list[VolumeDeleteResult]:
-        """The demo's stand-in for volumes.delete_volumes: same checks, but it only hides the volumes."""
+        """Stand-in for volumes.delete_volumes: same checks, but it only hides the volumes."""
         raw = self._raw(ref.id, utcnow())  # raises Unreachable for a VM that is down, like a real cluster
         live = {v["metadata"]["name"]: v for v in raw.volumes}
         out = []
@@ -1169,7 +1170,7 @@ class DemoFleet:
 
     def read_logs(self, ref: ClusterRef, settings: Settings, namespace: str, pod: str, container: Optional[str],
                   tail_lines: Optional[int] = TAIL_LINES, previous: bool = False, after: Optional[str] = None) -> LogLines:
-        """The demo's stand-in for podlogs.read_logs: made-up lines, one every few seconds while a container runs,
+        """Stand-in for podlogs.read_logs: made-up lines, one every few seconds while a container runs,
         and the errors a real cluster gives (a container that has not started, no previous run)."""
         now = utcnow()
         raw = self._raw(ref.id, now)  # raises Unreachable for a VM that is down
@@ -1204,12 +1205,12 @@ class DemoFleet:
             start, crashed = min(started, end - timedelta(seconds=20)), term.get("exitCode", 0) != 0
         else:
             start, end = _parse_time(state["running"]["startedAt"]), now
-        lines = _demo_log(f"{namespace}/{pod}/{name}/{previous}", name, start, end, crashed)
+        lines = _fake_log(f"{namespace}/{pod}/{name}/{previous}", name, start, end, crashed)
         if after:
             last = line_time(after)
             return LogLines(lines=[ln for ln in lines if last is None or (line_time(ln) or now) > last])
         if tail_lines is None:
-            return LogLines(lines=lines[-DEMO_MAX_LINES:], truncated=len(lines) > DEMO_MAX_LINES)
+            return LogLines(lines=lines[-MAX_LOG_LINES:], truncated=len(lines) > MAX_LOG_LINES)
         return LogLines(lines=lines[-tail_lines:], more=len(lines) > tail_lines)
 
     def seed_history(self, store: Store, settings: Settings, hours: float = 24) -> None:
@@ -1223,3 +1224,21 @@ class DemoFleet:
                 snap = self.collect(ref, settings, prev, at=self.t0 - k * step)
                 store.save(snap, prev=prev, slim=k > 1)
                 prev = snap
+
+
+def fleet_app(tmp_path, refresh: bool = True, **settings):
+    """A test client for the app on this fleet: a past day of checks stored, then (refresh) one check now, since the
+    stored history ends an interval ago. settings: Settings fields to change (interval_minutes defaults to 60)."""
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+
+    s = Settings(**{"kubeconfigs": [], "db_path": str(tmp_path / "fleet.db"), "kubeconfig_dir": str(tmp_path / "kc"),
+                    "interval_minutes": 60, **settings})
+    fleet = FakeFleet()
+    app = create_app(s, start_scheduler=False, fleet=fleet)
+    fleet.seed_history(app.state.store, s)
+    api = TestClient(app)
+    if refresh:
+        api.post("/api/refresh")
+    return api

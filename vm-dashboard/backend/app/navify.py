@@ -141,14 +141,13 @@ def token_file(settings: Settings) -> Optional[Path]:
 
 
 class Navify:
-    """Talks to the Navify API with the signed-in user's token.
+    """Talks to the Navify API with the signed-in user's token. A pasted token is kept in token_file(), so it
+    survives a restart."""
 
-    remember: keep a pasted token in token_file() so it survives a restart (off for demo data)."""
-
-    def __init__(self, settings: Settings, remember: bool = True):
+    def __init__(self, settings: Settings):
         self.settings = settings
         self._lock = threading.Lock()
-        self._file = token_file(settings) if remember else None
+        self._file: Optional[Path] = token_file(settings)
         self._pasted: Optional[str] = self._read_saved()
         # what the last call with the pasted token showed: (state, when, why)
         self._verdict: tuple[TokenState, Optional[str], Optional[str]] = ("unchecked", None, None)

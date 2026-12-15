@@ -13,7 +13,7 @@ from app.credentials import CredentialIn
 from app.main import create_app
 from app.release_vars import ReleaseVarsError, fetch_group, shape
 
-from .test_podactions import _demo
+from .test_podactions import _fleet
 
 WANTED = {"v1.1": {"ACU version": "r1_1_acuSoftwareVersion", "ACU date": "r1_1_date"},
           "v1.2": {"ACU version": "r1_2_acuSoftwareVersion", "Key": "r1_2_key"}}
@@ -77,9 +77,9 @@ def test_fetch_group_failures(monkeypatch, answer, kind):
     assert e.value.kind == kind
 
 
-def test_api_demo_reads_azure_devops(tmp_path, monkeypatch):
-    """With --demo only the VMs are made up: the release variables come from Azure DevOps, with the saved connection."""
-    api = _demo(tmp_path)
+def test_api_reads_azure_devops(tmp_path, monkeypatch):
+    """The release variables come from Azure DevOps, with the saved connection."""
+    api = _fleet(tmp_path)
     assert api.get("/api/release-variables").json()["error_kind"] == "not_connected"  # nothing saved yet
 
     api.app.state.sync_tool.credentials.set("azure_devops", CredentialIn(secret="tok"))

@@ -199,7 +199,7 @@ def _eviction_vars(evicted: list[PodInfo]) -> dict[str, str]:
 
 
 def _kubectl(kubeconfig: Optional[str], context: str) -> str:
-    if not kubeconfig or kubeconfig.startswith("("):  # demo
+    if not kubeconfig or kubeconfig.startswith("("):  # no kubeconfig file (a stand-in, as in tests)
         return f'kubectl --context "{context}"'
     return f'kubectl --kubeconfig "{kubeconfig}" --context "{context}"'
 
