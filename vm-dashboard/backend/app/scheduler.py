@@ -4,12 +4,16 @@ Each cluster has its own lock, held while it is checked: two checks of the same 
 snapshots are stored in order), but a check of one cluster never waits for another. So a VM that was just added, or
 whose kubeconfig was just renewed, is checked right away, even while a full check is still waiting on slow or
 unreachable VMs. Two full checks do not run at once: the second waits for the first.
+
+progress() says how far a full check is (VMs done of all) and what each check running now is doing, for the
+dashboard's progress bar; the checks report their steps through app.progress.
 """
 
 from __future__ import annotations
 
 import logging
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Callable, Optional
@@ -20,6 +24,7 @@ from .clusters import ClusterRef, discover_clusters
 from .collector import collect_cluster
 from .config import Settings
 from .models import ClusterSnapshot
+from .progress import reporting
 from .store import Store
 
 log = logging.getLogger(__name__)
@@ -46,6 +51,12 @@ class Monitor:
         self._locks: dict[str, threading.Lock] = {}  # cluster id -> held while that cluster is checked
         self._checking: set[str] = set()  # clusters being checked now, by any kind of check
         self._full = False  # a check of every cluster is running
+        # progress: what each check running now is doing (cluster id -> (step, since)), and how far the full check is
+        self._steps: dict[str, tuple[str, float]] = {}
+        self._full_step: Optional[str] = None  # what the full check does before its VMs are checked
+        self._full_total = self._full_done = 0
+        self._full_started: Optional[float] = None
+        self._last_full: Optional[dict] = None  # the last full check that ended: how many VMs, how long
         self._scheduler: Optional[BackgroundScheduler] = None
 
     @property
@@ -59,6 +70,23 @@ class Monitor:
         """The clusters being checked now (ids), whatever started the check."""
         with self._guard:
             return sorted(self._checking)
+
+    def progress(self) -> dict:
+        """How far the full check is, and what every check running now is doing (oldest first)."""
+        now = time.time()
+        with self._guard:
+            steps = sorted(self._steps.items(), key=lambda kv: kv[1][1])
+            names = {c.id: c.name for c in self.clusters}
+            return {
+                "running": self._full,
+                "step": self._full_step,  # e.g. "Reading the kubeconfigs", before the VMs are checked
+                "total": self._full_total,
+                "done": self._full_done,
+                "elapsed_seconds": round(now - self._full_started, 1) if self._full and self._full_started else None,
+                "current": [{"id": cid, "name": names.get(cid, cid), "step": step, "seconds": round(now - since, 1)}
+                            for cid, (step, since) in steps],
+                "last": self._last_full,  # the last full check that ended: VMs checked, seconds, when
+            }
 
     # ---- lifecycle
 
@@ -94,15 +122,25 @@ class Monitor:
 
     def run_all(self) -> list[ClusterSnapshot]:
         with self._all_lock:
-            self._full = True
+            with self._guard:
+                self._full, self._full_started = True, time.time()
+                self._full_total = self._full_done = 0
+                self._full_step = "Reading the kubeconfigs"
+            snaps: list[ClusterSnapshot] = []
             try:
                 # Re-scan kubeconfigs each run so newly added kubeconfig files show up.
                 self.clusters = self._discover(self.settings)
                 if not self.clusters:
                     log.warning("no clusters found in %s", self.settings.kubeconfigs)
-                return self._run(self.clusters)
+                with self._guard:
+                    self._full_total, self._full_step = len(self.clusters), None
+                snaps = self._run(self.clusters, full=True)
+                return snaps
             finally:
-                self._full = False
+                with self._guard:
+                    self._last_full = {"checked": self._full_done, "seconds": round(time.time() - self._full_started, 1),
+                                       "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+                    self._full, self._full_step = False, None
 
     def run_one(self, cluster_id: str) -> Optional[ClusterSnapshot]:
         ref = self.get_ref(cluster_id)
@@ -112,10 +150,10 @@ class Monitor:
         """Checks these clusters now. Waits only for checks of these same clusters, never for a full check."""
         return self._run(refs) if refs else []
 
-    def _run(self, refs: list[ClusterRef]) -> list[ClusterSnapshot]:
+    def _run(self, refs: list[ClusterRef], full: bool = False) -> list[ClusterSnapshot]:
         workers = max(1, min(self.settings.max_parallel_clusters, len(refs)))
         with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="collect") as pool:
-            snaps = list(pool.map(self._check, refs))
+            snaps = list(pool.map(lambda ref: self._check(ref, full), refs))
         self.store.purge(self.settings.history_days)
         self.last_run_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
         return snaps
@@ -124,16 +162,29 @@ class Monitor:
         with self._guard:
             return self._locks.setdefault(cluster_id, threading.Lock())
 
-    def _check(self, ref: ClusterRef) -> ClusterSnapshot:
-        with self._lock_of(ref.id):
+    def _step(self, cluster_id: str, step: str) -> None:
+        with self._guard:
+            self._steps[cluster_id] = (step, time.time())
+
+    def _check(self, ref: ClusterRef, full: bool = False) -> ClusterSnapshot:
+        lock = self._lock_of(ref.id)
+        if lock.locked():
+            self._step(ref.id, "Waiting for its other check to end")
+        with lock:
             with self._guard:
                 self._checking.add(ref.id)
+            self._step(ref.id, "Starting")
             try:
-                snap = self._collect(ref, self.settings, self.store.latest(ref.id))
+                with reporting(lambda step: self._step(ref.id, step)):
+                    snap = self._collect(ref, self.settings, self.store.latest(ref.id))
+                self._step(ref.id, "Saving the results")
                 changes = self.store.save(snap)
             finally:
                 with self._guard:
                     self._checking.discard(ref.id)
+                    self._steps.pop(ref.id, None)
+                    if full:
+                        self._full_done += 1
         log.info("%s: %s (%s) in %sms, %d change(s)", snap.id, snap.status, snap.reason, snap.duration_ms, len(changes))
         if self.on_checked:
             try:

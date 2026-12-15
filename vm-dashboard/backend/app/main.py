@@ -866,6 +866,12 @@ def create_app(settings: Optional[Settings] = None, start_scheduler: bool = True
         started = renewer.renew_now(path)
         return {"file": path.name, "started": started, "renewing": True}
 
+    @app.get("/api/check-progress")
+    def check_progress() -> dict:
+        """How far Check all VMs is (VMs done of all) and what each check running now is doing. Cheap: the page asks
+        every second while a check runs."""
+        return monitor.progress()
+
     @app.post("/api/refresh")
     def refresh(cluster: Optional[str] = None) -> dict:
         # Sync endpoint: FastAPI runs it in a worker thread, so the event loop stays free.

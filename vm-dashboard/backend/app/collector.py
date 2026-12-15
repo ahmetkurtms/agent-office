@@ -25,6 +25,7 @@ from .grouping import build_owner_index, group_services
 from .health import (classify_node, classify_pod, cpu_millicores, is_critical, parse_quantity, parse_time,
                      split_by_namespace, unhealthy_parts, utcnow, vm_status, worst)
 from .models import ClusterSnapshot, Counts, NodeInfo, ServiceInfo, KubeEvent
+from .progress import report
 from .volumes import classify_volumes
 
 log = logging.getLogger(__name__)
@@ -82,7 +83,9 @@ def collect_cluster(ref: ClusterRef, settings: Settings, prev: Optional[ClusterS
     started = time.monotonic()
     snap = new_snapshot(ref, utcnow())
     try:
-        build_snapshot(snap, fetch_raw(ref, settings), settings, prev)
+        raw = fetch_raw(ref, settings)
+        report("Working out its health")
+        build_snapshot(snap, raw, settings, prev)
     except Unreachable as e:
         snap.reason, snap.error = e.reason, e.error
     except Exception as e:  # anything unexpected: show it, never crash the scheduler
@@ -100,6 +103,7 @@ def new_snapshot(ref: ClusterRef, at: datetime) -> ClusterSnapshot:
 
 def fetch_raw(ref: ClusterRef, settings: Settings) -> RawState:
     raw = RawState()
+    report("Loading its kubeconfig")
     try:
         api = ref.api_client()
     except Exception as e:
@@ -108,6 +112,7 @@ def fetch_raw(ref: ClusterRef, settings: Settings) -> RawState:
     with api:
         r = _Reader(api, settings.request_timeout_seconds)
         # 1. Reachability
+        report("Connecting to its API server")
         t0 = time.monotonic()
         try:
             version = r.raw(client.VersionApi(api).get_code)
@@ -117,6 +122,7 @@ def fetch_raw(ref: ClusterRef, settings: Settings) -> RawState:
         raw.server_version = version.get("gitVersion")
 
         # 2. Nodes and pods are required; the rest are best-effort.
+        report("Reading nodes and pods")
         try:
             raw.nodes = r.items(r.core.list_node)
             raw.pods = r.items(r.core.list_pod_for_all_namespaces)
@@ -130,6 +136,7 @@ def fetch_raw(ref: ClusterRef, settings: Settings) -> RawState:
                 raw.partial_errors.append(f"{label}: {_err(e)}")
                 return []
 
+        report("Reading workloads (Deployments, StatefulSets, Jobs…)")
         raw.replicasets = optional("replicasets", r.apps.list_replica_set_for_all_namespaces)
         raw.jobs = optional("jobs", r.batch.list_job_for_all_namespaces)
         raw.workloads = {
@@ -138,7 +145,9 @@ def fetch_raw(ref: ClusterRef, settings: Settings) -> RawState:
             "DaemonSet": optional("daemonsets", r.apps.list_daemon_set_for_all_namespaces),
             "CronJob": optional("cronjobs", r.batch.list_cron_job_for_all_namespaces),
         }
+        report("Reading events")
         raw.events = optional("events", r.core.list_event_for_all_namespaces)  # every type: Normal and Warning
+        report("Reading persistent volumes")
         raw.volumes = optional("persistentvolumes", r.core.list_persistent_volume)
         try:  # not an error when not allowed: the namespaces of the pods and events are used instead
             raw.namespaces = [(n.get("metadata") or {}).get("name", "") for n in r.items(r.core.list_namespace)]
@@ -146,6 +155,7 @@ def fetch_raw(ref: ClusterRef, settings: Settings) -> RawState:
             log.debug("%s: cannot list namespaces: %s", ref.id, _err(e))
 
         # 3. Metrics (metrics-server); missing is normal on some clusters.
+        report("Reading CPU and memory use")
         try:
             for m in r.raw(r.custom.list_cluster_custom_object, "metrics.k8s.io", "v1beta1", "nodes").get("items") or []:
                 raw.node_usage[m["metadata"]["name"]] = m

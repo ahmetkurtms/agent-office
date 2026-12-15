@@ -1,6 +1,7 @@
 import { ArrowLeft, ChevronRight, CircleAlert, Clock, KeyRound, Loader2, Plus, RefreshCw, Server, Settings } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, useNavifyJobs, usePolling } from "./api";
+import { CheckProgress } from "./components/CheckProgress";
 import { Intro } from "./components/Intro";
 import { timeAgo, timeLeft, timeUntil } from "./format";
 import { EMBEDDED, useTheme } from "./hooks";
@@ -247,6 +248,7 @@ export default function App() {
           </a>
         </div>
       )}
+      {o && !showWelcome && <CheckProgress active={refreshing || o.running || o.checking.length > 0} />}
       <main className="content">
         {overview.error && <div className="error-box">Cannot reach the dashboard backend: {overview.error}</div>}
         {refreshError && <div className="error-box">Check failed: {refreshError}</div>}

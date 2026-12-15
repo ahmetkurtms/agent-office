@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { jobPending } from "./types";
-import type { AddKubeconfigResult, Change, DeletePodsResult, DeleteVolumesResult, EditableSettings, FinishedKind, HardwareRow, HistoryPoint, KubeconfigCheck, LogLines, NavifyEdges, NavifyJob, NavifyStatus, Overview, PodVersionMatrix, ReleaseVariables, SettingsView, VMDetail } from "./types";
+import type { AddKubeconfigResult, Change, CheckProgress, DeletePodsResult, DeleteVolumesResult, EditableSettings, FinishedKind, HardwareRow, HistoryPoint, KubeconfigCheck, LogLines, NavifyEdges, NavifyJob, NavifyStatus, Overview, PodVersionMatrix, ReleaseVariables, SettingsView, VMDetail } from "./types";
 
 /** A failed request: the backend's message, and its HTTP status (401 when Navify refused the token...). */
 export class ApiError extends Error {
@@ -39,6 +39,8 @@ export const api = {
   navifyStart: (edges: { id: string; name: string }[]) => request<NavifyJob[]>("/api/navify/jobs", json({ edges })),
   navifyClearFinished: () => request<NavifyJob[]>("/api/navify/jobs", { ...json({}), method: "DELETE" }),
   overview: () => request<Overview>("/api/overview"),
+  /** How far Check all VMs is and what each running check is doing; cheap, for polling every second. */
+  checkProgress: () => request<CheckProgress>("/api/check-progress"),
   /** The release variables from Azure DevOps' Library; refresh reads them again instead of the copy kept for 5 minutes. */
   releaseVariables: (refresh = false) => request<ReleaseVariables>(`/api/release-variables${refresh ? "?refresh=true" : ""}`),
   /** Every VM's machine: CPU, memory, disk, pod capacity, OS, kernel, runtime and IDs, as its node reports them. */

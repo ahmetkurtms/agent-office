@@ -336,6 +336,17 @@ export interface DeletePodsResult {
   deleted: number; // deleted or already gone
 }
 
+/** How far Check all VMs is, and what each check running now is doing (GET /api/check-progress). */
+export interface CheckProgress {
+  running: boolean; // a check of all VMs is running
+  step: string | null; // what it does before checking the VMs (reading the kubeconfigs)
+  total: number; // VMs (clusters) in the check of all VMs
+  done: number;
+  elapsed_seconds: number | null;
+  current: { id: string; name: string; step: string; seconds: number }[]; // every check running now, oldest first
+  last: { checked: number; seconds: number; at: string } | null; // the last check of all VMs that ended
+}
+
 export interface Overview {
   interval_minutes: number;
   default_namespace: string; // the VM page's service list starts on this namespace when the VM has it

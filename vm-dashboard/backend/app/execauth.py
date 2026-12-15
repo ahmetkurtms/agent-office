@@ -24,6 +24,8 @@ from typing import Any, Optional
 
 from kubernetes.config import kube_config
 
+from .progress import report
+
 DEFAULT_TIMEOUT = 120.0  # long enough to finish a browser login
 FAILURE_RETRY_SECONDS = 30  # VMs sharing a failing plugin fail fast instead of each re-running it
 NO_EXPIRY_CACHE_SECONDS = 300
@@ -119,10 +121,13 @@ class SafeExecProvider:
         hit = self._cached(key)
         if hit is not None:
             return hit
+        if self._lock.locked():
+            report("Waiting while another VM signs in")
         with self._lock:  # one plugin at a time: one browser login, not one per VM
             hit = self._cached(key)  # another thread may have logged in while this one waited
             if hit is not None:
                 return hit
+            report("Signing in (a browser window may open)")
             try:
                 status, valid_until = self._run()
             except ExecPluginError as e:

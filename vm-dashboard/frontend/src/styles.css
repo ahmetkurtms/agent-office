@@ -862,3 +862,23 @@ button.chip:hover { background: var(--surface-hover); }
 .pvol-path, .pvol-sub { display: block; font-size: 12px; color: var(--ink-3); overflow-wrap: anywhere; }
 .pvol-table .pvol-path { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pvol-gone { text-decoration: line-through; text-decoration-color: var(--ink-3); color: var(--ink-2); }
+
+/* ---------- progress of Check all VMs (under the top bar) ---------- */
+.check-progress {
+  display: flex; flex-direction: column; gap: 6px; padding: 8px 28px 9px;
+  border-bottom: 1px solid var(--hairline); background: var(--surface-2); font-size: 13px; color: var(--ink-2);
+}
+.check-progress .cp-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.check-progress .cp-head strong { color: var(--ink); font-weight: 600; }
+.check-progress .cp-pct { margin-left: auto; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.check-progress.is-done { color: var(--healthy-ink, var(--ink)); }
+.check-progress.is-done svg { color: var(--healthy); }
+.cp-bar { height: 6px; border-radius: 999px; background: var(--track); overflow: hidden; position: relative; }
+.cp-bar > span { display: block; height: 100%; border-radius: 999px; background: var(--accent); transition: width 0.6s ease; }
+.cp-bar.indeterminate > span { position: absolute; width: 30%; animation: cp-slide 1.3s ease-in-out infinite; }
+@keyframes cp-slide { 0% { left: -30%; } 100% { left: 100%; } }
+@media (prefers-reduced-motion: reduce) { .cp-bar.indeterminate > span { animation: none; left: 0; width: 100%; opacity: 0.5; } }
+.cp-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.cp-steps li { display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; font-variant-numeric: tabular-nums; }
+.cp-steps .cp-vm { font-weight: 600; color: var(--ink); min-width: 12em; }
+.cp-steps li.slow .cp-slow { color: var(--warning-ink); }
