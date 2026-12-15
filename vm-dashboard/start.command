@@ -47,7 +47,7 @@ fi
 
 # Is the UI build missing or older than any of its source files?
 BUILD=frontend/dist/index.html
-UI_SOURCES="frontend/src frontend/index.html frontend/package.json frontend/package-lock.json frontend/vite.config.ts frontend/tsconfig.json"
+UI_SOURCES="../ui frontend/src frontend/index.html frontend/package.json frontend/package-lock.json frontend/vite.config.ts frontend/tsconfig.json"
 # shellcheck disable=SC2086 # UI_SOURCES is a list of paths
 if [ ! -f "$BUILD" ] || [ -n "$(find $UI_SOURCES -type f -newer "$BUILD" 2>/dev/null | head -n 1)" ]; then
   if [ -f "$BUILD" ]; then

@@ -30,6 +30,7 @@ from .clients import AzureDevOpsClient, ClientError, RetinaClient
 
 HERE = Path(__file__).resolve().parent
 STATIC_DIR = HERE / "static"
+TOKENS_CSS = HERE.parents[1] / "ui" / "tokens.css"  # the shared UltraCU tokens, when the dashboard runs on its own
 
 
 def _default_cache_dir() -> Path:
@@ -611,6 +612,8 @@ def _post_scan(service: SyncService, path: str, body: bytes) -> Reply:
 def _get_route(service: SyncService, settings: Settings, path: str, query: dict[str, str]) -> Reply:
 	if path in ("/", "/index.html"):
 		return Reply(200, (STATIC_DIR / "index.html").read_bytes(), "text/html; charset=utf-8")
+	if path == "/ui/tokens.css" and TOKENS_CSS.is_file():
+		return Reply(200, TOKENS_CSS.read_bytes(), "text/css; charset=utf-8")
 	if path == "/api/config":
 		return _reply(settings.public())
 	if path == "/api/credentials/test":
